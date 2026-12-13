@@ -15,6 +15,7 @@ import 'package:tomapp/services/binance_api_service.dart';
 import 'package:tomapp/services/technical_indicators.dart';
 import 'package:tomapp/services/exchange_info_service.dart';
 import 'package:tomapp/services/theme_provider.dart';
+import 'package:tomapp/widgets/ai_interpretation_sheet.dart';
 import 'kline_screen.dart';
 
 /// 测试期宽松模式开关（`flutter run --dart-define=LOOSE_PARAMS=true` 启用）。
@@ -733,9 +734,13 @@ class _SignalRow extends StatelessWidget {
         // 按卡内可用宽度决定列裁剪；sparkline 用 Expanded 填充剩余空间，
         // 结构性保证任意屏宽（含 360px）不溢出（per ReboundSignalLayout.resolve）。
         final layout = ReboundSignalLayout.resolve(constraints.maxWidth);
-        return GestureDetector(
-          onTap: () => _navigateToKline(context),
-          child: Card(
+        return Stack(
+          children: [
+            GestureDetector(
+              onTap: () => _navigateToKline(context),
+              // 长按也能开 AI 解读（图标被窄屏裁掉时的兜底入口）。
+              onLongPress: () => showAiInterpretationSheet(context, signal),
+              child: Card(
             color: AppColors.surface,
             margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             shape: RoundedRectangleBorder(
@@ -825,6 +830,14 @@ class _SignalRow extends StatelessWidget {
               ),
             ),
           ),
+            ),
+            // ✨ 入口：叠在卡片右上角，不占行内布局宽度（零溢出风险）。
+            Positioned(
+              right: 2,
+              top: 2,
+              child: _AiEntryButton(signal: signal),
+            ),
+          ],
         );
       },
     );
@@ -865,6 +878,42 @@ class _SignalRow extends StatelessWidget {
       default:
         return 3600000;
     }
+  }
+}
+
+/// 信号行右上角的 AI 入口。
+///
+/// 用 `Stack` + `Positioned` 叠在卡片上，**不占用行内布局宽度**——
+/// 这样 360px 及以下屏宽的既有列裁剪逻辑（[ReboundSignalLayout]）完全不受影响。
+class _AiEntryButton extends StatelessWidget {
+  final ReboundSignal signal;
+
+  const _AiEntryButton({required this.signal});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showAiInterpretationSheet(context, signal),
+      child: SizedBox(
+        width: 30,
+        height: 30,
+        child: Center(
+          child: Container(
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              color: AppColors.surface.withValues(alpha: 0.92),
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.border, width: 0.5),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.auto_awesome,
+                size: 12, color: AppColors.info),
+          ),
+        ),
+      ),
+    );
   }
 }
 

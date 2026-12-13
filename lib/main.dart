@@ -38,6 +38,8 @@ import 'package:tomapp/services/rule_r/rule_r_notification_service.dart';
 import 'package:tomapp/services/rule_r/rule_r_runner.dart';
 import 'package:tomapp/services/rule_r/rule_r_scanner.dart';
 import 'package:tomapp/services/rule_r/rule_r_store.dart';
+import 'package:tomapp/services/ai/ai_settings.dart';
+import 'package:tomapp/providers/ai_analysis_provider.dart';
 
 // Pump检测器 (简化版用于后台服务)
 class _PricePoint {
@@ -420,6 +422,13 @@ class MyApp extends StatelessWidget {
         // Phase 6：回测验证 Provider
         ChangeNotifierProvider(
           create: (_) => BacktestProvider(),
+        ),
+        // AI 解读：设置（key/模型/预算）+ 编排 Provider。
+        // 仅当用户在看板点「AI 解读」时才发请求，不参与后台扫描。
+        ChangeNotifierProvider(create: (_) => AiSettings()..load()),
+        ChangeNotifierProvider(
+          create: (context) =>
+              AiAnalysisProvider(settings: context.read<AiSettings>()),
         ),
       ],
       child: Consumer<ThemeProvider>(

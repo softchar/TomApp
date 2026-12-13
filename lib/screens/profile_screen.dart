@@ -15,6 +15,8 @@ import '../providers/alert_settings_provider.dart';
 import '../services/rebound/rebound_timeframes.dart';
 import '../screens/backtest_screen.dart';
 import '../screens/rebound_test_screen.dart';
+import '../services/ai/ai_settings.dart';
+import 'ai_settings_screen.dart';
 
 /// 构建时间戳，由 `flutter run --dart-define=BUILD_TIME=...` 注入。
 /// 用于在「我的」页确认手机上运行的究竟是哪一次构建（每次部署都不同）。
@@ -322,6 +324,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 32),
+          // AI 解读设置
+          _buildSectionHeader('AI 分析'),
+          Card(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Consumer<AiSettings>(
+              builder: (context, aiSettings, _) {
+                final config = aiSettings.config;
+                final subtitle = !config.enabled
+                    ? '已关闭（信号详情显示本地摘要）'
+                    : config.isConfigured
+                        ? '已启用 · ${config.model} · 每日上限 ${config.dailyLimit} 次'
+                        : '已开启但未填 API Key';
+                return ListTile(
+                  leading: const Icon(Icons.auto_awesome),
+                  title: const Text('AI 解读设置'),
+                  subtitle: Text(subtitle),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const AiSettingsScreen()),
+                  ),
+                );
+              },
             ),
           ),
           const SizedBox(height: 32),
