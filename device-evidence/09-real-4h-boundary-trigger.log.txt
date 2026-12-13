@@ -1,0 +1,10 @@
+# 真实 4h 边界触发（不是补扫）：release 包，小米 13，VPN 开
+# 事件根 bar=2026-12-13T00:00:00Z（UTC），收盘 04:00:00Z；扫描发生在 04:01:33Z = 收盘后 93s
+# 证明：① 落在 60–120s 窗口内 ② 无「补扫」标记 = 自然边界路径 ③ fallback=false = 首选的快照粗筛生效
+# ④ candidates=0 → 本根没有合约 4h 涨幅估算 ≥6%，因此只花 1 个请求（ticker），不拉任何 klines
+12-13 12:01:23.204 I/flutter (30415): 🔧 callbackDispatcher: 定时器触发 #388
+12-13 12:01:28.204 I/flutter (30415): 🔧 callbackDispatcher: 定时器触发 #389
+12-13 12:01:33.204 I/flutter (30415): 🔧 callbackDispatcher: 定时器触发 #390
+12-13 12:01:33.204 I/flutter (30415): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z
+12-13 12:01:33.566 I/flutter (30415): [RuleR] 扫描完成 RuleRScanOutcome(bar=2026-12-13 00:00:00.000Z, candidates=0, evaluated=0, triggered=0, pushed=0, skippedByBudget=0, failures=0, requests=1, fallback=false, completed=true, skip=null) （宇宙 522，冷却中 0）
+12-13 12:01:38.204 I/flutter (30415): 🔧 callbackDispatcher: 定时器触发 #391

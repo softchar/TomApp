@@ -22,6 +22,7 @@
 | `04b-scan-dedupe-debug.log.txt` / `04-scan-dedupe-release.log.txt` | `am force-stop` 杀进程（`ps` 确认进程数为 0）后重启，定时器 tick 8+ 次、**`开始扫描` 计数 = 0** → `lastScannedBar` 持久化去重生效 |
 | `08-permission-dialog-does-not-block-scan.log.txt` | **修复验证**：`pm clear` 后首次运行、通知权限弹窗还挂在最上层（`GrantPermissionsActivity`）时，后台服务照样在 11:26:34 起来、11:26:39 扫描（`requests=19`）。修复前这种情况下 `callbackDispatcher` 根本不出现 |
 | `03c-scan-final-release.log.txt` | 最终 release 包（含 `_deferredInit` 顺序修复）真机复跑：`开始扫描（补扫）` → `requests=19, candidates=52, evaluated=17, failures=0` |
+| `09-real-4h-boundary-trigger.log.txt` | **真实 4h 边界触发（非补扫）**：`bar=2026-12-13T00:00:00Z` 收盘 04:00:00Z，扫描发生在 **04:01:33Z（收盘后 93s，落在 60–120s 窗口内）**，日志无「补扫」标记；`fallback=false`（快照粗筛生效）、`candidates=0` → **只花 1 个请求**（ticker），`completed=true failures=0`；同一毫秒的 tick #390 直接触发 |
 | `05-probe-timeout-without-vpn.log.txt` | **对照实验**：重启后代理未恢复时，App 侧 `probe dns ok: 104.244.46.5`（真实 IP，无 fake-ip）、`probe ping TIMEOUT 15001ms`、`exchangeInfo FAIL 10005ms`、`klines FAIL 10008ms` → **没有代理就完全不可达** |
 | `10-control-fapi-without-proxy.txt` | 同一时段 `curl` 对照 + 代理恢复后的对照（`tun0` 计数 1、fake-ip 回来、`http=200`） |
 | `06-channel-dump.txt` | 复用渠道在设备上已存在：`NotificationChannel{mId='rebound_high', mImportance=5, mVibrationPattern=[0,500,200,500], mVibrationEnabled=true}` |
