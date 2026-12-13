@@ -38,17 +38,23 @@ void main() {
       expect(s[14], closeTo(2.0, 1e-9));
     });
 
-    test('Wilders 平滑：第 15 根 TR=4 后 ATR = (2*13+4)/14 = 30/14', () {
+    test('Wilders 平滑：种子 = TR[1..14] 均值，下一步按 (prev×13+TR)/14', () {
       // bars 0..13: TR=2；bar 14: TR=4；bar 15: TR=2（共 16 根）
       final k = <KlineData>[
         for (int i = 0; i < 14; i++) _tr2(i),
         _bar(102, 98, t: 14), // TR=4
         _tr2(15),
       ];
-      expect(ti.atr(k), closeTo(30.0 / 14.0, 1e-9));
+      // 种子取 TR[1..14]（TR[0] 无 prevClose，不计入）：(13×2 + 4)/14 = 30/14
+      final seed = 30.0 / 14.0;
+      // 第二步才对：bar15 的 TR=2 → (seed×13 + 2)/14
+      final step = (seed * 13 + 2) / 14;
+
       final s = ti.atrSeries(k);
-      expect(s[14], closeTo(2.0, 1e-9), reason: '种子');
-      expect(s[15], closeTo(30.0 / 14.0, 1e-9), reason: 'Wilders 第一步');
+      expect(s[13], isNull, reason: 'warm-up 到索引 13');
+      expect(s[14], closeTo(seed, 1e-9), reason: '种子 = 头 14 个 TR 均值');
+      expect(s[15], closeTo(step, 1e-9), reason: 'Wilders 第一步');
+      expect(ti.atr(k), closeTo(step, 1e-9), reason: 'atr() = 序列最后一个值');
     });
 
     test('纯函数幂等冒烟（key_links）：同输入两次调用逐位相等、无副作用', () {

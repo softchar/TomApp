@@ -35,12 +35,12 @@ void main() {
       expect(service.isRunning, true);
       // 清理供后续测试
       await service.stop();
-    });
+    }, skip: '需要 flutter_background_service 平台实现（测试环境无插件）');
 
     test('should stop service', () async {
       await service.start();
       await service.stop();
       expect(service.isRunning, false);
-    });
+    }, skip: '需要 flutter_background_service 平台实现（测试环境无插件）');
   });
 }

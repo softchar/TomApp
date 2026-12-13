@@ -6,6 +6,7 @@ import 'services/theme_provider.dart' hide AppColors, AppTextStyles, AppSpacing,
 import 'services/theme_provider.dart' show AppColors, AppTextStyles, AppSpacing, AppRadius, ThemeProvider;
 import 'services/long_short_provider.dart';
 import 'services/binance_api_service.dart';
+import 'services/retention_policy.dart';
 import 'services/pump_background_service.dart';
 import 'services/pump_alert_service.dart';
 import 'services/binance_websocket_manager.dart';
@@ -179,6 +180,10 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
     debugPrint('[Pullback] 分析器构造失败: $e');
   }
 
+  // 历史表保留：PumpHistory 只有写入没有裁剪，长期会单调增长。
+  // 用墙钟间隔（默认一天一次）而不是 tick 计数——服务重启会重置 tick。
+  DateTime? lastPruneAt;
+
   Timer.periodic(const Duration(seconds: 5), (timer) async {
     // 心跳日志只在 debug 打：release 下 debugPrint 仍会写 logcat，
     // 5 秒一条 = 一天 1.7 万行，纯噪音。
@@ -205,8 +210,14 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
     if (timer.tick % 12 == 0 && pullbackAnalytics != null) {
       try {
         await pullbackAnalytics.analyzePullbacks();
+        // 顺带做历史表保留（一天一次，见 RetentionPolicy）。
+        final now = DateTime.now();
+        if (RetentionPolicy.isDue(lastPruneAt, now)) {
+          lastPruneAt = now;
+          await pullbackAnalytics.cleanOldData();
+        }
       } catch (e) {
-        debugPrint('回撤分析失败: $e');
+        debugPrint('回撤分析/历史清理失败: $e');
       }
     }
 

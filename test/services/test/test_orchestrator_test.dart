@@ -87,25 +87,27 @@ void main() {
   });
 
   group('TestDataGenerator mode 特征验证', () {
-    test('steadyDecline 模式 close 严格递减', () {
+    test('steadyDecline 模式整体持续下跌（允许噪声导致的单根上翘）', () {
       final gen = TestDataGenerator(
         mode: SimulationMode.steadyDecline,
         seed: 42,
       );
       final baseTime = DateTime(2024, 1, 1);
-      double? prevClose;
+      final closes = <double>[];
 
       for (int i = 0; i < 30; i++) {
         final candle = gen.nextCandle(baseTime.add(Duration(minutes: i * 5)));
-        if (prevClose != null) {
-          expect(
-            candle.close,
-            lessThan(prevClose),
-            reason: '第 $i 根 close (${candle.close}) 应 < 前一根 ($prevClose)',
-          );
-        }
-        prevClose = candle.close;
+        closes.add(candle.close);
       }
+
+      // 生成器口径是「漂移 −1.5% + 高斯噪声 2%」，不是严格单调；
+      // 断言趋势而不是单调性，否则测的是噪声实现细节。
+      expect(closes.last, lessThan(closes.first * 0.85));
+      final downs = <int>[
+        for (var i = 1; i < closes.length; i++)
+          if (closes[i] < closes[i - 1]) i,
+      ].length;
+      expect(downs, greaterThanOrEqualTo(17));
     });
 
     test('vRebound 模式第 20-22 根 close 递减（急跌段）', () {
@@ -190,19 +192,16 @@ void main() {
       // 通过直接使用 TestDataGenerator 模拟 changeMode 后的行为
       final gen = TestDataGenerator(mode: SimulationMode.steadyDecline, seed: 42);
       final baseTime = DateTime(2024, 1, 1);
-      double? prevClose;
+      final closes = <double>[];
 
       for (int i = 0; i < 30; i++) {
         final candle = gen.nextCandle(baseTime.add(Duration(minutes: i * 5)));
-        if (prevClose != null) {
-          expect(
-            candle.close,
-            lessThan(prevClose),
-            reason: '第 $i 根 close (${candle.close}) 应 < 前一根 ($prevClose)',
-          );
-        }
-        prevClose = candle.close;
+        closes.add(candle.close);
       }
+
+      // 同前：口径是「漂移 + 噪声」，断言趋势而非严格单调。
+      expect(closes.last, lessThan(closes.first * 0.85),
+          reason: '切换后应持续下跌');
     });
 
     test('changeMode 切换回 vRebound 后数据符合 V 型特征', () {

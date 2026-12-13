@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:tomapp/models/backtest_trade.dart';
+import 'package:tomapp/utils/price_format.dart';
 import 'package:tomapp/services/theme_provider.dart';
 
 /// 排序列枚举。
@@ -209,7 +210,7 @@ class _BacktestTradeListState extends State<BacktestTradeList> {
                     ),
                   ),
                   Text(
-                    trade.entryPrice.toStringAsFixed(2),
+                    PriceFormatter.format(trade.entryPrice),
                     style: AppTextStyles.bodySmall.copyWith(
                       color: AppColors.textPrimary,
                     ),
@@ -233,7 +234,7 @@ class _BacktestTradeListState extends State<BacktestTradeList> {
                   ),
                   Text(
                     trade.exitPrice != null
-                        ? trade.exitPrice!.toStringAsFixed(2)
+                        ? PriceFormatter.format(trade.exitPrice!)
                         : '—',
                     style: AppTextStyles.bodySmall.copyWith(
                       color: AppColors.textPrimary,

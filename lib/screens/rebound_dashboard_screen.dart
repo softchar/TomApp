@@ -112,7 +112,9 @@ class _ReboundDashboardScreenState extends State<ReboundDashboardScreen> {
   @override
   void dispose() {
     _scanner?.stop();
-    _alertService?.stop();
+    // clearState: false —— 保留 provider 里的信号，回到本页时列表立刻有内容，
+    // 不用再等一整轮全市场扫描。
+    _alertService?.stop(clearState: false);
     super.dispose();
   }
 

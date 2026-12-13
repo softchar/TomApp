@@ -5,6 +5,7 @@ import 'package:tomapp/providers/market_overview_provider.dart';
 import 'package:tomapp/services/long_short_provider.dart';
 import 'package:tomapp/widgets/interval_selector.dart';
 import 'package:tomapp/widgets/kline_symbol_chips.dart';
+import 'package:tomapp/utils/price_format.dart';
 import 'package:tomapp/services/theme_provider.dart';
 import 'package:tomapp/widgets/flchart_kline_widget.dart';
 import 'package:tomapp/models/kline_data.dart';
@@ -179,7 +180,7 @@ class _PriceInfoWidget extends StatelessWidget {
           child: Row(
             children: [
               Text(
-                data.price.toStringAsFixed(2),
+                PriceFormatter.format(data.price),
                 style: AppTextStyles.headingSmall.copyWith(
                   fontWeight: FontWeight.bold,
                   color: color,

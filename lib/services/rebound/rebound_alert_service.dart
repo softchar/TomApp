@@ -194,8 +194,13 @@ class ReboundAlertService {
     _reEvalTimer = Timer.periodic(_reEvalInterval, (_) => reEvaluateTracked());
   }
 
-  /// 停止编排器：断开 WS + 取消订阅 + 清空 provider。
-  Future<void> stop() async {
+  /// 停止编排器：断开 WS + 取消订阅。
+  ///
+  /// [clearState]：是否同时清空 provider 里的信号与 warm-up 状态。
+  /// 页面 dispose 时传 `false`——否则每次切走再回来，列表都会被清空，
+  /// 用户又要等一整轮全市场扫描（日志里的「第 0 轮 · 首轮约 40-50s」）。
+  /// 真正的应用级关闭（重试/退出）才需要 `true`。
+  Future<void> stop({bool clearState = true}) async {
     _closedKlineSub?.cancel();
     _closedKlineSub = null;
     _watchlistTimer?.cancel();
@@ -211,7 +216,9 @@ class ReboundAlertService {
     _warmingSymbols.clear();
     _trackedSymbols.clear();
     _missCountBySymbol.clear();
-    _provider.clear();
+    if (clearState) {
+      _provider.clear();
+    }
   }
 
   /// 收盘 K 线回调（核心管线，per D-04）。

@@ -74,9 +74,12 @@ void main() {
     });
 
     test('tickSize 缺失时按价量级自适应（不固定 4 位）', () {
+      // 兜底表已统一到 PriceFormatter（比旧表多一档：≥10 取 3 位，
+      // 且 0.01–1 取 6 位而不是 5 位——低价比特币的 tick 常在第 6 位）。
       expect(RuleRMessage.decimalsForTickSize(0, 62345.6), 2);
+      expect(RuleRMessage.decimalsForTickSize(0, 42.5), 3);
       expect(RuleRMessage.decimalsForTickSize(0, 4.3115), 4);
-      expect(RuleRMessage.decimalsForTickSize(0, 0.1234), 5);
+      expect(RuleRMessage.decimalsForTickSize(0, 0.1234), 6);
       expect(RuleRMessage.decimalsForTickSize(0, 0.00001234), 8);
     });
 

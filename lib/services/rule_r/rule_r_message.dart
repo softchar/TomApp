@@ -1,4 +1,5 @@
 import 'package:tomapp/models/rule_r_observation.dart';
+import 'package:tomapp/utils/price_format.dart';
 
 /// 规则 R 通知文案构造（纯函数，可单测）。
 ///
@@ -70,22 +71,10 @@ class RuleRMessage {
   /// 例：tickSize `0.0001` → 4 位（4.3115）；`0.01` → 2 位；`1` → 0 位。
   /// 未知 tickSize 时：≥1000 → 2 位，≥1 → 4 位，≥0.01 → 5 位，否则 8 位。
   static String formatPrice(double price, {double tickSize = 0}) {
-    final decimals = decimalsForTickSize(tickSize, price);
-    return price.toStringAsFixed(decimals);
+    return PriceFormatter.format(price, tickSize: tickSize);
   }
 
-  /// 由 tickSize / 价格量级推导小数位数（0–10）。
   static int decimalsForTickSize(double tickSize, double price) {
-    if (tickSize > 0) {
-      // 用固定小数位再裁尾零，避免 1e-8 这类科学计数法
-      // （`1e-8.toString()` == "1e-8"，直接数小数位会得到 0）。
-      final text = tickSize.toStringAsFixed(10);
-      final frac = text.split('.').last.replaceAll(RegExp(r'0+$'), '');
-      return frac.length.clamp(0, 10);
-    }
-    if (price >= 1000) return 2;
-    if (price >= 1) return 4;
-    if (price >= 0.01) return 5;
-    return 8;
+    return PriceFormatter.decimalsFor(tickSize, price);
   }
 }

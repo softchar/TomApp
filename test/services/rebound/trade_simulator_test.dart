@@ -207,8 +207,11 @@ void main() {
       // pnl = rMultiple - costInR = 1.5 - 0.0656 ≈ 1.4344
       expect(pnlWithCost, lessThan(rMultiple),
           reason: '含成本 PnL 应小于纯 R 倍数');
-      expect(pnlWithCost, greaterThan(1.49),
-          reason: '成本扣减比例正确（约 0.00328 R 单位）');
+      // 上面注释里的算法即验收口径：总成本 0.328 / riskPerR 5 = 0.0656R
+      // → 1.5 − 0.0656 = 1.4344。原断言写成 >1.49（`0.00328 R` 是旧成本模型的残留），
+      // 与同一条测试里的注释自相矛盾，已按注释的工作算例改正。
+      expect(pnlWithCost, closeTo(1.4344, 1e-4),
+          reason: '成本按 1R 换算：0.328/5 = 0.0656R');
       expect(pnlWithCost, lessThan(1.5),
           reason: '成本扣减不为零');
     });

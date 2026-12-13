@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:tomapp/models/pump_history_model.dart';
+import 'package:tomapp/utils/price_format.dart';
 import 'package:tomapp/services/pump_analytics_service.dart';
 import 'package:tomapp/services/pump_repository.dart';
 import 'package:tomapp/services/pump_config_service.dart';
@@ -101,9 +102,9 @@ class _PumpDetailScreenState extends State<PumpDetailScreen> {
             const SizedBox(height: 12),
             _buildInfoRow('检测时间', DateFormat('yyyy-MM-dd HH:mm:ss').format(widget.pump.triggerDateTime)),
             const SizedBox(height: 8),
-            _buildInfoRow('基准价格', '\$${widget.pump.basePrice.toStringAsFixed(2)}'),
+            _buildInfoRow('基准价格', '\$${PriceFormatter.format(widget.pump.basePrice)}'),
             const SizedBox(height: 8),
-            _buildInfoRow('峰值价格', '\$${widget.pump.peakPrice.toStringAsFixed(2)}'),
+            _buildInfoRow('峰值价格', '\$${PriceFormatter.format(widget.pump.peakPrice)}'),
             const SizedBox(height: 8),
             _buildInfoRow(
               '涨幅',
@@ -183,7 +184,7 @@ class _PumpDetailScreenState extends State<PumpDetailScreen> {
             ),
             const SizedBox(height: 12),
             if (widget.pump.subsequentLow != null) ...[
-              _buildInfoRow('最低价', '\$${widget.pump.subsequentLow!.toStringAsFixed(2)}'),
+              _buildInfoRow('最低价', '\$${PriceFormatter.format(widget.pump.subsequentLow!)}'),
               const SizedBox(height: 8),
               _buildInfoRow(
                 '回撤',

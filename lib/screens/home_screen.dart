@@ -5,6 +5,7 @@ import 'package:tomapp/providers/pump_list_provider.dart';
 import 'package:tomapp/services/favorite_service.dart';
 import 'package:tomapp/screens/kline_screen.dart';
 import 'package:tomapp/services/theme_provider.dart' show AppColors, AppSpacing, AppRadius;
+import 'package:tomapp/utils/price_format.dart';
 
 /// 首页
 class HomeScreen extends StatefulWidget {
@@ -135,14 +136,8 @@ class _TopGainersWidget extends StatelessWidget {
     this.filterFavoritesOnly = false,
   });
 
-  /// 智能价格格式化 - 根据价格大小选择合适的小数位数
-  String _formatPrice(double price) {
-    if (price >= 1000) return price.toStringAsFixed(2);
-    if (price >= 10) return price.toStringAsFixed(3);
-    if (price >= 1) return price.toStringAsFixed(4);
-    if (price >= 0.01) return price.toStringAsFixed(6);
-    return price.toStringAsFixed(8);
-  }
+  /// 智能价格格式化 - 委托给全项目唯一的 [PriceFormatter]（避免两套兜底表）
+  String _formatPrice(double price) => PriceFormatter.format(price);
 
   @override
   Widget build(BuildContext context) {

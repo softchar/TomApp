@@ -82,6 +82,38 @@ void main() {
       final results = await repository.findAll();
       expect(results.first.pullbackPercent, closeTo(-0.75, 0.01));
     });
+
+    test('cleanOldData 只删超过保留天数的记录（历史表保留策略）', () async {
+      final now = DateTime.now();
+      PumpHistoryModel at(Duration ago) => PumpHistoryModel(
+            symbol: 'BTCUSDT',
+            basePrice: 65000.0,
+            peakPrice: 66500.0,
+            priceChange: 2.3,
+            triggerTime: now.subtract(ago).millisecondsSinceEpoch,
+            detectedAt: now.subtract(ago).toIso8601String(),
+            cooldownMinutes: 1,
+            strategyType: 'Test',
+            isConfirmed: 0,
+          );
+
+      await repository.save(at(const Duration(days: 120))); // 该删
+      await repository.save(at(const Duration(days: 100))); // 该删
+      await repository.save(at(const Duration(days: 10))); // 该留
+      await repository.save(at(const Duration(hours: 1))); // 该留
+
+      await repository.cleanOldData(daysToKeep: 90);
+
+      final results = await repository.findAll();
+      expect(results.length, 2);
+      expect(
+        results.every((p) =>
+            now.difference(
+                DateTime.fromMillisecondsSinceEpoch(p.triggerTime)) <
+            const Duration(days: 90)),
+        isTrue,
+      );
+    });
   });
 
   group('RepositoryFactory', () {

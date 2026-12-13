@@ -31,6 +31,9 @@ dependency_overrides:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # integration_test/pump_alert_test.dart 依赖此包；缺它时 flutter analyze 恒报 2 条 error。
+  integration_test:
+    sdk: flutter
   flutter_lints: ^3.0.0
   mockito: ^5.4.0
   build_runner: ^2.4.0

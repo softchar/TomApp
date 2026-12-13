@@ -130,7 +130,7 @@ void main() {
     });
 
     group('steadyDecline 模式', () {
-      test('所有 close 严格递减', () {
+      test('30 根整体下跌（漂移 −1.5% + 噪声 2%，允许单根上翘）', () {
         final gen = TestDataGenerator(
           mode: SimulationMode.steadyDecline,
           seed: 42,
@@ -140,10 +140,18 @@ void main() {
           final k = gen.nextCandle(DateTime(2024, 1, 1, 0, i));
           closes.add(k.close);
         }
-        for (int i = 1; i < closes.length; i++) {
-          expect(closes[i], lessThan(closes[i - 1]),
-              reason: '第 $i 根 close 应小于第 ${i - 1} 根');
-        }
+
+        // 原断言是「严格递减」，与生成器口径不符：生成器是漂移 −1.5% + 高斯噪声 2%，
+        // 单根可以上翘。这里改为断言**趋势**（这才是这个模式承诺的行为）。
+        expect(closes.last, lessThan(closes.first * 0.85),
+            reason: '30 根应累计下跌至少 15%');
+
+        final downs = <int>[
+          for (var i = 1; i < closes.length; i++)
+            if (closes[i] < closes[i - 1]) i,
+        ].length;
+        expect(downs, greaterThanOrEqualTo((closes.length - 1) * 0.6),
+            reason: '至少 60% 的步进应为下跌（漂移 −1.5% vs 噪声 2%）');
       });
     });
 
