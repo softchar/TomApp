@@ -3,6 +3,9 @@ name: Build APK
 on:
   push:
     branches: [ main, master ]
+  # PR 也构建一次，否则分支在合并前拿不到任何构建检查
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:

@@ -1,11 +1,12 @@
-gradle-wrapper.jar
 /.gradle
 /captures/
-/gradlew
-/gradlew.bat
 /local.properties
 GeneratedPluginRegistrant.java
 .cxx/
+
+# gradle-wrapper.jar / gradlew / gradlew.bat 必须提交：
+# CI 跑 `flutter build apk` 会调用 android/gradlew，缺 wrapper 直接
+# ClassNotFoundException（GitHub Actions 的 Build APK 一直红就是这个原因）。
 
 # Remember to never publicly share your keystore.
 # See https://flutter.dev/to/reference-keystore
