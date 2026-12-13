@@ -1,0 +1,17 @@
+==== 对照实测：设备上代理/VPN 未生效时的 fapi 可达性（重启后，11:05）====
+--- curl:
+http=200 remote=198.18.0.9 dns=0.007845s connect=0.008911s tls=0.213198s total=0.341534s
+curl_exit=0
+--- dns:
+PING fapi.binance.com (198.18.0.9) 56(84) bytes of data.
+64 bytes from 198.18.0.9: icmp_seq=1 ttl=64 time=0.380 ms
+--- tun/proxy:
+1
+null
+--- app 侧（同一时段 logcat）:
+12-13 11:02:56.529 I/flutter (19960): [RuleR] probe ==== 开始 baseUrl=https://fapi.binance.com ====
+12-13 11:02:56.586 I/flutter (19960): [RuleR] probe dns ok: 104.244.46.5/IPv4, 2001::966b:3b0/IPv6 (53ms)
+12-13 11:03:11.588 I/flutter (19960): [RuleR] probe ping TIMEOUT 15001ms: TimeoutException after 0:00:15.000000: Future not completed
+12-13 11:03:21.603 I/flutter (19960): [RuleR] probe exchangeInfo FAIL 10005ms: TimeoutException: TimeoutException after 0:00:10.000000: Future not completed
+12-13 11:03:31.612 I/flutter (19960): [RuleR] probe klines FAIL 10008ms: TimeoutException: TimeoutException after 0:00:10.000000: Future not completed
+12-13 11:03:31.613 I/flutter (19960): [RuleR] probe ==== 结束 ====

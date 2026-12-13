@@ -1,0 +1,8 @@
+12-13 11:02:56.529 I/flutter (19960): [RuleR] probe ==== 开始 baseUrl=https://fapi.binance.com ====
+12-13 11:02:56.586 I/flutter (19960): [RuleR] probe dns ok: 104.244.46.5/IPv4, 2001::966b:3b0/IPv6 (53ms)
+12-13 11:03:11.588 I/flutter (19960): [RuleR] probe ping TIMEOUT 15001ms: TimeoutException after 0:00:15.000000: Future not completed
+12-13 11:03:21.603 I/flutter (19960): [RuleR] probe exchangeInfo FAIL 10005ms: TimeoutException: TimeoutException after 0:00:10.000000: Future not completed
+12-13 11:03:31.612 I/flutter (19960): [RuleR] probe klines FAIL 10008ms: TimeoutException: TimeoutException after 0:00:10.000000: Future not completed
+12-13 11:03:31.613 I/flutter (19960): [RuleR] probe ==== 结束 ====
+12-13 11:03:34.550 I/AconfigPackage(21722): android.uprobestats.flags is mapped to system
+12-13 11:03:34.552 I/AconfigPackage(21722): android.uprobestats.mainline.flags is mapped to com.android.uprobestats

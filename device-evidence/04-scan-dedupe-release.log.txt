@@ -1,0 +1,10 @@
+12-13 11:20:45.964 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #1
+12-13 11:20:50.965 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #2
+12-13 11:20:55.964 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #3
+12-13 11:21:00.964 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #4
+12-13 11:21:05.965 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #5
+12-13 11:21:10.964 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #6
+12-13 11:21:15.965 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #7
+12-13 11:21:20.964 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #8
+12-13 11:21:25.963 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #9
+12-13 11:21:30.965 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #10

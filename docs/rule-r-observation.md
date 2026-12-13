@@ -167,17 +167,36 @@ PIEVERSE 事件根 open 2026-11-22 08:00 UTC → 2026-11-22 16:00）。
 
 ## 8. 未验证 / 风险（照实说）
 
-### 8.1 设备侧三项未验证（**未完成 ≠ 通过**）
+### 8.1 设备侧三项：**已在真机验证**（小米 13 / 23113RKC6C / Android 16 API 36，serial `9e365e7b`）
 
-本次开发期间 `adb devices` 一直是空列表，所以下面三件事**没有任何证据**：
+证据在 `device-evidence/`（含截图与精简日志，原始 logcat 在 `device-evidence/raw/`）。
 
-| 未验证项 | 为什么重要 | 我实测了什么 | 结果原文 |
-|---|---|---|---|
-| ① 手机能否访问 `fapi.binance.com` | 这里是唯一能验证 fapi 可达性的地方；不通就整条链路失效 | 开发机上 `curl -s -m 12 --noproxy '*' -o /dev/null -w "%{http_code} %{time_total}" https://fapi.binance.com/fapi/v1/ping`；再试本地代理 `-x http://127.0.0.1:10836`；再查监听端口 `netstat -ano \| grep LISTENING \| grep -E ':(1080\|1081\|10836\|7890\|7891\|10808\|10809\|2080)'` | 直连：`direct fapi: 000 in 12.003612s`（12 秒超时，HTTP 000，TLS 完全没建起来）；走代理：`proxied fapi: 000 in 0.002101s`（端口没在监听）；`netstat` 过滤结果为空 ⇒ 本机没有任何可用的本地代理端口。**开发机确定不通，手机侧未知。** |
-| ② 真实 4h 事件能否推到手机 | 调度 + 粗筛 + 判定的端到端链路从未在真实行情上跑过 | 需要手机在线：`adb install -r app-release.apk` → `adb shell monkey -p com.example.tomapp 1` → `adb logcat \| grep RuleR`，等到某个 4h 收盘后 90 秒看扫描日志与通知 | `adb devices` 输出：`List of devices attached`（空，10:03:53 / 10:04:14 / 10:04:34 三次 + 全程多次）；`adb reconnect offline` 无效果；协调者侧确认 Windows PnP 里没有任何 Android/ADB 设备枚举，`adb mdns services` 也为空 ⇒ 原因在接线/授权，不在代码 |
-| ③ 样例通知的实际外观/声音/点击跳转 | 文案、位数格式、渠道（`rebound_high`）是否真的响、点击是否跳 K 线 | 需要手机在线：debug 包进「我的 → 测试功能 → 规则 R 样例通知（debug）」点一下（PIEVERSE 2026-11-22 08:00 UTC 那组真实数字），截图 + 点通知验证跳转 | 未执行（同上，无设备） |
+| 项目 | 结果 | 证据 |
+|---|---|---|
+| ① 手机能否访问 `fapi.binance.com` | **能，但依赖手机上的代理/VPN**。代理开着：`curl` → `http_code=200 remote_ip=198.18.0.63 dns=0.010s connect=0.016s tls=0.164s total=0.294s`，TLS 1.3，证书 `CN=*.binance.com`（DigiCert 签发，**不是中间人**），三个生产端点均 200（exchangeInfo 1.2MB/965 合约、ticker 305KB/826、klines 26KB/182 根）。代理没跑（重启后那一刻）：App 侧 `probe ping TIMEOUT 15001ms`、`exchangeInfo FAIL 10005ms`、`klines FAIL 10008ms`，DNS 解析到真实 IP `104.244.46.5` 而不是 fake-ip | `device-evidence/01-fapi-reachability.txt`、`05-probe-timeout-without-vpn.log.txt`、`10-control-fapi-without-proxy.txt` |
+| ② App 自己的网络栈 + 真实 4h 扫描 | **跑通**。debug 包：`probe dns ok: 198.18.0.9`、`probe ping status=200 bytes=2 body="{}" elapsed=724ms`、`exchangeInfo ok: usdtPerpetual=522`。首次启动走补扫：`[RuleR] 开始扫描 bar=2026-12-12T20:00:00Z（补扫）` → `RuleRScanOutcome(... requests=19, candidates=55, evaluated=17, skippedByBudget=38, failures=0)（宇宙 522）`；release 包同一路径 `requests=19`。杀进程重启后 8+ 个 tick、`开始扫描` 计数 = 0（`lastScannedBar` 持久化去重生效） | `03-scan-catchup-debug.log.txt`、`03b-scan-catchup-release.log.txt`、`04b-scan-dedupe-debug.log.txt`、`04-scan-dedupe-release.log.txt` |
+| ③ 样例通知外观 / 渠道 / 点击跳转 | **全部符合**。`dumpsys notification --noredact` 显示 `channel=rebound_high importance=5 vis=PUBLIC`，`android.title=【观察提醒 · 不是买入信号】`，`android.text` 与模板逐字一致（PIEVERSE 4.3115/3.5785/4.7858、+12.91%、6.65、+8.24%、0.62 亿、−17%/+11%、免责声明整段）。点按钮后 heads-up 横幅 + snackbar；点通知 → logcat `[RuleR] 通知点击 payload=PIEVERSEUSDT` → 跳到 K 线页（PIEVERSE） | `03-notification-headsup.png`、`04-notification-shade-expanded.png`、`05-kline-after-notification-tap.png`、`06-channel-dump.txt`、`07-notification-content-dump.txt` |
 
-**如果手机也连不上 fapi：不要换数据源糊过去**。需要停下来重新决定（例如 App 内走用户手机的代理配置，或换数据源但重新做一轮验证）。
+#### 设备实测暴露的两个坑（已处理 / 已记录）
+
+1. **通知权限弹窗会卡住后台服务启动（已修）**：`pm clear` 后首次运行，`_deferredInit()` 里
+   `await RuleRNotificationService().initialize()` → `requestNotificationsPermission()` 一直
+   await 到用户点掉弹窗，导致它后面的「启动后台服务」永远不执行，扫描无从触发
+   （真机实测：弹窗挂着时 `callbackDispatcher` 完全不出现）。修法：把通知初始化与
+   debug 探针挪到**后台服务启动之后**，顺序在代码里有注释说明。
+2. **MIUI 会按应用聚合通知**：同应用的 5-6 条通知被折叠成一张卡（标题显示
+   `【观察提醒 · 不是买入信号】【观察提醒...`，正文两行截断，需点「+N」展开）。
+   另外按模板要求「标题含『不是买入信号』+ 正文也含这句话」，表头在标题与正文首行
+   各出现一次，视觉上重复 —— 这是模板与「正文必须出现该句」两条约束的直接结果，
+   截图 `04-notification-shade-expanded.png` 里可以看到。
+
+#### 未走通的实验（如实记录）
+
+用 `assembleDebug -Pdart-defines=<base64>`（为了传 `RULE_R_AUTO_SAMPLE=1` 自动弹样例通知）
+构建出的 debug 包，运行时 **`kDebugMode` 表现为 false**（`[RuleR] probe` 与 define 分支都没执行，
+但 Dart VM service 仍在监听）。该实验代码已回退；结论：这台机器上要验 debug-only 入口，
+走正常 `assembleDebug` + UI 点击，不要用 gradle `-Pdart-defines` 覆盖 define 列表。
+
 
 ### 8.2 其他未验证 / 风险
 
@@ -214,8 +233,10 @@ PIEVERSE 事件根 open 2026-11-22 08:00 UTC → 2026-11-22 16:00）。
 - `lib/services/rule_r/rule_r_runner.dart` —— 调度（4h 边界 / 去重 / 补扫）
 - `lib/services/rule_r/rule_r_message.dart` —— 通知文案与价格格式化（纯函数）
 - `lib/services/rule_r/rule_r_notification_service.dart` —— `rebound_high` 渠道推送
-- `lib/services/rule_r/rule_r_debug_sample.dart` —— debug 样例（PIEVERSE 真实事件数字）
-- `test/services/rule_r/*` —— 56 个单测
+- `lib/services/rule_r/rule_r_debug_sample.dart` — debug 样例（PIEVERSE 真实事件数字）
+- `lib/services/rule_r/rule_r_network_probe.dart` — 仅 debug 的网络探针（DNS/HTTP/TLS 实测，进 logcat）
+- `test/services/rule_r/*` — 56 个单测
+- `device-evidence/*` — 真机实测证据（截图 + 精简日志 + 复现命令，见该目录 README）
 
 修改：
 

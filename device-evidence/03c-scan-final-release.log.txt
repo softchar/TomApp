@@ -1,0 +1,5 @@
+# 最终 release 包（含 _deferredInit 顺序修复）在真机上：补扫 + 请求预算
+12-13 11:29:03.190 I/flutter (30415): 🔧 callbackDispatcher: 后台服务回调已启动
+12-13 11:29:08.205 I/flutter (30415): [RuleR] 开始扫描 bar=2026-12-12T20:00:00.000Z（补扫）
+12-13 11:29:09.146 I/flutter (30415): [RuleR] ⚠ 候选数 52 超过本根预算 17，丢弃 35 个（估算涨幅最小的一批）
+12-13 11:29:10.793 I/flutter (30415): [RuleR] 扫描完成 RuleRScanOutcome(bar=2026-12-12 20:00:00.000Z, candidates=52, evaluated=17, triggered=0, pushed=0, skippedByBudget=35, failures=0, requests=19, fallback=true, completed=true, skip=null) （宇宙 522，冷却中 0）

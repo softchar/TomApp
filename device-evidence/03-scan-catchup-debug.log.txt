@@ -1,0 +1,57 @@
+12-13 10:47:39.918 I/flutter (29612): [RuleR] probe ==== 开始 baseUrl=https://fapi.binance.com ====
+12-13 10:47:39.933 I/flutter (29612): [RuleR] probe dns ok: 198.18.0.63/IPv4 (11ms)
+12-13 10:47:40.888 I/flutter (29612): [RuleR] probe ping status=200 bytes=2 body="{}" elapsed=954ms
+12-13 10:47:41.468 I/flutter (29612): [RuleR] exchangeInfo: USDT 永续可交易 522 个
+12-13 10:47:41.469 I/flutter (29612): [RuleR] probe exchangeInfo ok: usdtPerpetual=522 btcTickSize=0.10 (578ms)
+12-13 10:47:41.643 I/flutter (29612): [RuleR] probe klines ok: bars=2 lastClose=47897.7 lastOpenUtc=2026-12-13T00:00:00.000Z (173ms)
+12-13 10:47:41.645 I/flutter (29612): [RuleR] probe ==== 结束 ====
+12-13 10:47:44.030 I/flutter (29612): 🔧 callbackDispatcher: 后台服务回调已启动
+12-13 10:47:44.037 I/flutter (29612): 🔧 callbackDispatcher: 通知插件已初始化
+12-13 10:47:44.038 I/flutter (29612): 🔧 callbackDispatcher: 已设置为前台服务
+12-13 10:47:44.058 I/flutter (29612): 🔧 callbackDispatcher: PumpDetector 已创建，阈值: 2.0%
+12-13 10:47:44.061 I/flutter (29612): 🔧 callbackDispatcher: 规则 R 扫描器已就绪
+12-13 10:47:49.075 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #1
+12-13 10:47:49.081 I/flutter (29612): [RuleR] 开始扫描 bar=2026-12-12T20:00:00.000Z（补扫）
+12-13 10:47:49.801 I/flutter (29612): [RuleR] exchangeInfo: USDT 永续可交易 522 个
+12-13 10:47:50.029 I/flutter (29612): [RuleR] ⚠ 候选数 55 超过本根预算 17，丢弃 38 个（估算涨幅最小的一批）
+12-13 10:47:50.334 I/flutter (29612): [RuleR] BTWUSDT 未触发：move 不足
+12-13 10:47:50.334 I/flutter (29612): [RuleR] POWERUSDT 未触发：move 不足
+12-13 10:47:50.334 I/flutter (29612): [RuleR] TNSRUSDT 未触发：move 不足
+12-13 10:47:50.334 I/flutter (29612): [RuleR] DATAIPUSDT 未触发：move 不足
+12-13 10:47:50.638 I/flutter (29612): [RuleR] RIVERUSDT 未触发：move 不足
+12-13 10:47:50.638 I/flutter (29612): [RuleR] IDOLUSDT 未触发：move 不足
+12-13 10:47:50.638 I/flutter (29612): [RuleR] FIGHTUSDT 未触发：move 不足
+12-13 10:47:50.638 I/flutter (29612): [RuleR] PONSUSDT 未触发：move 不足
+12-13 10:47:50.962 I/flutter (29612): [RuleR] JOEUSDT 未触发：move 不足
+12-13 10:47:50.962 I/flutter (29612): [RuleR] MONUSDT 未触发：move 不足
+12-13 10:47:50.962 I/flutter (29612): [RuleR] TAGUSDT 未触发：move 不足
+12-13 10:47:50.962 I/flutter (29612): [RuleR] UBUSDT 未触发：move 不足
+12-13 10:47:51.269 I/flutter (29612): [RuleR] EDENUSDT 未触发：move 不足
+12-13 10:47:51.269 I/flutter (29612): [RuleR] BLESSUSDT 未触发：move 不足
+12-13 10:47:51.269 I/flutter (29612): [RuleR] PREDICTUSDT 未触发：move 不足
+12-13 10:47:51.269 I/flutter (29612): [RuleR] DYMUSDT 未触发：move 不足
+12-13 10:47:51.560 I/flutter (29612): [RuleR] GIGGLEUSDT 未触发：move 不足
+12-13 10:47:51.577 I/flutter (29612): [RuleR] 扫描完成 RuleRScanOutcome(bar=2026-12-12 20:00:00.000Z, candidates=55, evaluated=17, triggered=0, pushed=0, skippedByBudget=38, failures=0, requests=19, fallback=true, completed=true, skip=null) （宇宙 522，冷却中 0）
+12-13 10:47:51.872 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:47:54.063 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #2
+12-13 10:47:54.408 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:47:59.064 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #3
+12-13 10:47:59.439 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:48:04.065 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #4
+12-13 10:48:04.479 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:48:09.064 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #5
+12-13 10:48:09.504 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:48:14.065 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #6
+12-13 10:48:14.413 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:48:19.064 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #7
+12-13 10:48:19.490 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:48:24.065 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #8
+12-13 10:48:24.409 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:48:29.065 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #9
+12-13 10:48:29.403 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:48:34.065 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #10
+12-13 10:48:34.406 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:48:39.065 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #11
+12-13 10:48:39.517 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 10:48:44.065 I/flutter (29612): 🔧 callbackDispatcher: 定时器触发 #12
+12-13 10:48:44.656 I/flutter (29612): 🔧 callbackDispatcher: 获取到 776 个合约价格

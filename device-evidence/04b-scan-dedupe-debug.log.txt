@@ -1,0 +1,18 @@
+12-13 10:48:56.280 I/flutter ( 2076): [RuleR] probe ==== 开始 baseUrl=https://fapi.binance.com ====
+12-13 10:48:56.325 I/flutter ( 2076): [RuleR] probe dns ok: 198.18.0.63/IPv4 (44ms)
+12-13 10:48:56.694 I/flutter ( 2076): [RuleR] probe ping status=200 bytes=2 body="{}" elapsed=368ms
+12-13 10:48:57.104 I/flutter ( 2076): [RuleR] exchangeInfo: USDT 永续可交易 522 个
+12-13 10:48:57.105 I/flutter ( 2076): [RuleR] probe exchangeInfo ok: usdtPerpetual=522 btcTickSize=0.10 (407ms)
+12-13 10:48:57.248 I/flutter ( 2076): [RuleR] probe klines ok: bars=2 lastClose=47907.1 lastOpenUtc=2026-12-13T00:00:00.000Z (142ms)
+12-13 10:48:57.250 I/flutter ( 2076): [RuleR] probe ==== 结束 ====
+12-13 10:49:01.286 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #1
+12-13 10:49:06.269 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #2
+12-13 10:49:11.269 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #3
+12-13 10:49:16.269 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #4
+12-13 10:49:21.269 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #5
+12-13 10:49:26.270 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #6
+12-13 10:49:31.269 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #7
+12-13 10:49:36.269 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #8
+12-13 10:49:41.269 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #9
+12-13 10:49:46.268 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #10
+12-13 10:49:51.267 I/flutter ( 2076): 🔧 callbackDispatcher: 定时器触发 #11

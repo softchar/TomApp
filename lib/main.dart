@@ -33,6 +33,7 @@ import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_background_service_android/flutter_background_service_android.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:tomapp/services/rule_r/rule_r_data_source.dart';
+import 'package:tomapp/services/rule_r/rule_r_network_probe.dart';
 import 'package:tomapp/services/rule_r/rule_r_notification_service.dart';
 import 'package:tomapp/services/rule_r/rule_r_runner.dart';
 import 'package:tomapp/services/rule_r/rule_r_scanner.dart';
@@ -315,14 +316,6 @@ Future<void> _deferredInit() async {
   }
 
   try {
-    // 规则 R：在 UI isolate 里初始化通知渠道并注册「点击跳 K 线」回调
-    // （后台 isolate 只负责 show；点击回调需要 UI isolate 的 navigator）
-    await RuleRNotificationService().initialize();
-  } catch (e) {
-    debugPrint('规则 R 通知初始化失败: $e');
-  }
-
-  try {
     // Initialize contract sync settings
     await ContractSyncSettings.instance.init();
   } catch (e) {
@@ -347,6 +340,29 @@ Future<void> _deferredInit() async {
     }
   } catch (e) {
     debugPrint('后台服务启动失败: $e');
+  }
+
+  // ⚠ 顺序很重要：通知初始化会触发 Android 13+ 的通知权限弹窗，
+  // `requestNotificationsPermission()` 会一直 await 到用户点击。
+  // 若放在上面（后台服务启动之前），首次安装时用户不点，后台扫描就永远不启动
+  // （真机实测过：pm clear 后启动，服务卡在权限弹窗后面）。
+  try {
+    // 规则 R：在 UI isolate 里初始化通知渠道并注册「点击跳 K 线」回调
+    // （后台 isolate 只负责 show；点击回调需要 UI isolate 的 navigator）
+    await RuleRNotificationService().initialize();
+  } catch (e) {
+    debugPrint('规则 R 通知初始化失败: $e');
+  }
+
+  // 规则 R 网络探针：仅 debug，把 DNS/HTTP/TLS 实测结果打进 logcat
+  // （开发机连不上 fapi，只有设备能验证 App 自己的网络栈）。
+  // 放在最后：最坏情况下它有 15s 超时，不能挡后台服务。
+  if (kDebugMode) {
+    try {
+      await RuleRNetworkProbe.run();
+    } catch (e) {
+      debugPrint('[RuleR] probe 异常: $e');
+    }
   }
 }
 

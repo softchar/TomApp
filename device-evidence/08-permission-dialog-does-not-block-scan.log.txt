@@ -1,0 +1,60 @@
+# 修复验证：通知权限弹窗挂着时，后台服务仍然启动并扫描（pm clear 后首次运行）
+# 顶部 activity 仍是 GrantPermissionsActivity
+12-13 11:26:34.589 I/flutter (30042): 🔧 callbackDispatcher: 后台服务回调已启动
+12-13 11:26:34.597 I/flutter (30042): 🔧 callbackDispatcher: 通知插件已初始化
+12-13 11:26:34.598 I/flutter (30042): 🔧 callbackDispatcher: 已设置为前台服务
+12-13 11:26:34.619 I/flutter (30042): 🔧 callbackDispatcher: PumpDetector 已创建，阈值: 2.0%
+12-13 11:26:34.622 I/flutter (30042): 🔧 callbackDispatcher: 规则 R 扫描器已就绪
+12-13 11:26:34.857 I/flutter (30042): [RuleR] probe ==== 开始 baseUrl=https://fapi.binance.com ====
+12-13 11:26:34.868 I/flutter (30042): [RuleR] probe dns ok: 198.18.0.9/IPv4 (11ms)
+12-13 11:26:35.281 I/flutter (30042): [RuleR] probe ping status=200 bytes=2 body="{}" elapsed=411ms
+12-13 11:26:35.700 I/flutter (30042): [RuleR] exchangeInfo: USDT 永续可交易 522 个
+12-13 11:26:35.700 I/flutter (30042): [RuleR] probe exchangeInfo ok: usdtPerpetual=522 btcTickSize=0.10 (415ms)
+12-13 11:26:35.855 I/flutter (30042): [RuleR] probe klines ok: bars=2 lastClose=47980.2 lastOpenUtc=2026-12-13T00:00:00.000Z (154ms)
+12-13 11:26:35.856 I/flutter (30042): [RuleR] probe ==== 结束 ====
+12-13 11:26:39.641 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #1
+12-13 11:26:39.647 I/flutter (30042): [RuleR] 开始扫描 bar=2026-12-12T20:00:00.000Z（补扫）
+12-13 11:26:40.142 I/flutter (30042): [RuleR] exchangeInfo: USDT 永续可交易 522 个
+12-13 11:26:40.518 I/flutter (30042): [RuleR] ⚠ 候选数 52 超过本根预算 17，丢弃 35 个（估算涨幅最小的一批）
+12-13 11:26:40.850 I/flutter (30042): [RuleR] POWERUSDT 未触发：move 不足
+12-13 11:26:40.850 I/flutter (30042): [RuleR] BTWUSDT 未触发：move 不足
+12-13 11:26:40.850 I/flutter (30042): [RuleR] RIVERUSDT 未触发：move 不足
+12-13 11:26:40.850 I/flutter (30042): [RuleR] DATAIPUSDT 未触发：move 不足
+12-13 11:26:41.165 I/flutter (30042): [RuleR] TNSRUSDT 未触发：move 不足
+12-13 11:26:41.166 I/flutter (30042): [RuleR] IDOLUSDT 未触发：move 不足
+12-13 11:26:41.166 I/flutter (30042): [RuleR] FIGHTUSDT 未触发：move 不足
+12-13 11:26:41.166 I/flutter (30042): [RuleR] JOEUSDT 未触发：move 不足
+12-13 11:26:41.484 I/flutter (30042): [RuleR] UBUSDT 未触发：move 不足
+12-13 11:26:41.484 I/flutter (30042): [RuleR] BLESSUSDT 未触发：move 不足
+12-13 11:26:41.484 I/flutter (30042): [RuleR] PONSUSDT 未触发：move 不足
+12-13 11:26:41.484 I/flutter (30042): [RuleR] DYMUSDT 未触发：move 不足
+12-13 11:26:41.845 I/flutter (30042): [RuleR] EDENUSDT 未触发：move 不足
+12-13 11:26:41.845 I/flutter (30042): [RuleR] 1000000MOGUSDT 未触发：move 不足
+12-13 11:26:41.845 I/flutter (30042): [RuleR] MONUSDT 未触发：move 不足
+12-13 11:26:41.845 I/flutter (30042): [RuleR] GIGGLEUSDT 未触发：move 不足
+12-13 11:26:42.152 I/flutter (30042): [RuleR] TAGUSDT 未触发：move 不足
+12-13 11:26:42.171 I/flutter (30042): [RuleR] 扫描完成 RuleRScanOutcome(bar=2026-12-12 20:00:00.000Z, candidates=52, evaluated=17, triggered=0, pushed=0, skippedByBudget=35, failures=0, requests=19, fallback=true, completed=true, skip=null) （宇宙 522，冷却中 0）
+12-13 11:26:42.637 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:26:44.626 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #2
+12-13 11:26:45.024 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:26:49.625 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #3
+12-13 11:26:49.995 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:26:54.626 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #4
+12-13 11:26:55.046 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:26:59.625 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #5
+12-13 11:27:00.046 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:27:04.626 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #6
+12-13 11:27:05.107 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:27:09.625 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #7
+12-13 11:27:10.017 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:27:14.626 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #8
+12-13 11:27:15.024 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:27:19.626 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #9
+12-13 11:27:20.048 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:27:24.625 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #10
+12-13 11:27:25.057 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:27:29.627 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #11
+12-13 11:27:30.095 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:27:34.626 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #12
+12-13 11:27:35.207 I/flutter (30042): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:27:39.625 I/flutter (30042): 🔧 callbackDispatcher: 定时器触发 #13

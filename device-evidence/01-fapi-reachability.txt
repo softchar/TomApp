@@ -1,0 +1,79 @@
+==== 规则 R 设备侧 fapi 可达性实测 ====
+device: 23113RKC6C / 16 (API 36)
+serial: 9e365e7b
+host now (UTC): 2026年12月13日  2:39:19
+
+---- adb devices ----
+List of devices attached
+9e365e7b               device product:vermeer model:23113RKC6C device:vermeer transport_id:1
+
+
+---- 1) DNS: ping fapi.binance.com ----
+PING fapi.binance.com (198.18.0.63) 56(84) bytes of data.
+64 bytes from 198.18.0.63: icmp_seq=1 ttl=64 time=0.287 ms
+64 bytes from 198.18.0.63: icmp_seq=2 ttl=64 time=1.31 ms
+
+--- fapi.binance.com ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1002ms
+rtt min/avg/max/mdev = 0.287/0.800/1.314/0.514 ms
+exit=0
+
+---- 2) curl timing/status: GET /fapi/v1/ping ----
+http_code=200 remote_ip=198.18.0.63 dns=0.010054s connect=0.016323s tls=0.164443s total=0.294089s size=2
+curl_exit=0
+body={}
+
+---- 3) TLS/cert detail (curl -v excerpt) ----
+* ALPN: curl offers http/1.1
+* TLSv1.2 (OUT), TLS handshake, Client hello (1):
+* TLSv1.2 (IN), TLS handshake, Server hello (2):
+* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):
+* TLSv1.3 (OUT), TLS handshake, Client hello (1):
+* TLSv1.3 (IN), TLS handshake, Server hello (2):
+* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):
+* TLSv1.3 (IN), TLS handshake, Certificate (11):
+* TLSv1.3 (IN), TLS handshake, CERT verify (15):
+* TLSv1.3 (IN), TLS handshake, Finished (20):
+* TLSv1.3 (OUT), TLS handshake, Finished (20):
+* SSL connection using TLSv1.3 / TLS_AES_128_GCM_SHA256 / [blank] / UNDEF
+* ALPN: server accepted http/1.1
+*  subject: C=KY; L=GEORGE TOWN; O=Binance Holdings Limited; CN=*.binance.com
+*  issuer: C=US; O=DigiCert Inc; OU=www.digicert.com; CN=GeoTrust TLS RSA CA G1
+* using HTTP/1.x
+> GET /fapi/v1/ping HTTP/1.1
+* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):
+< HTTP/1.1 200 OK
+
+---- 4) 生产端点实测（规则 R 实际会打的三个接口）----
+exchangeInfo http=200 total=0.375063s size=1200498
+symbols_count=965
+ticker24hr http=200 total=0.280613s size=305591
+ticker_count=826
+klines4h(http=200) total=0.303652s size=26741
+rows=181
+
+---- 5) 负向对照：用错误 IP 解析（--resolve 1.2.3.4）----
+curl: (35) TLS connect error: error:00000000:invalid library (0):OPENSSL_internal:invalid library (0)
+bogus_ip http=000 total=5.221332s
+
+---- 6) 设备网络出口状态 ----
+settings get global http_proxy = null
+settings get global global_http_proxy_host = null
+tun 接口:
+5: tunl0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/tunnel6 :: brd ::
+    link/tunnel6 :: brd ::
+169: tun0: <POINTOPOINT,UP,LOWER_UP> mtu 9000 qdisc pfifo_fast state UNKNOWN mode DEFAULT group default qlen 500
+可疑代理类应用:
+package:com.android.proxyhandler
+package:com.miui.voiceassistProxy
+package:com.android.vpndialogs
+package:vpn.soon.network.soonify
+VPN transport 计数(TRANSPORTS_VPN):
+0
+活跃网络(节选):
+InterfaceName: rmnet_data2
+InterfaceName: rmnet_data3
+InterfaceName: rmnet_data4
+InterfaceName: tun0
+InterfaceName: wlan0

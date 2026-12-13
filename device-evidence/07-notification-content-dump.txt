@@ -1,0 +1,22 @@
+==== 设备实测：规则 R 样例通知的原始内容（dumpsys notification --noredact）====
+采集时间: 2026-12-13 11:21:53
+
+---- 通知记录（id=781984423 = PIEVERSEUSDT.hashCode）----
+    NotificationRecord(0x055cec27: pkg=com.example.tomapp user=UserHandle{0} id=781984423 tag=null importance=5 key=0|com.example.tomapp|781984423|null|10948 bbbc=0: Notification(channel=rebound_high shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=AUTO_CANCEL color=0x00000000 vis=PUBLIC focusType=null))
+            contentIntent=PendingIntent{5ae9ed4: PendingIntentRecord{8cfbbac com.example.tomapp startActivity (allowlist: 809d54e:+30s0ms/0/NOTIFICATION_SERVICE/NotificationManagerService)}}
+            vis=1
+                android.title=String (【观察提醒 · 不是买入信号】)
+                android.text=String (【观察提醒 · 不是买入信号】
+
+---- 渠道（rebound_high）----
+        NotificationChannel{mId='rebound_high', mName=反弹强信号, mDescription=hasDescription , mImportance=5, mBypassDnd=false, mLockscreenVisibility=-1000, mSound=content://settings/system/notification_sound, mLights=false, mLightColor=0, mVibrationPattern=[0, 500, 200, 500], mVibrationEffect=Composed{segments=[Step{amplitude=0.0, frequencyHz=0.0, duration=0}, Step{amplitude=-1.0, frequencyHz=0.0, duration=500}, Step{amplitude=0.0, frequencyHz=0.0, duration=200}, Step{amplitude=-1.0, frequencyHz=0.0, duration=500}], repeat=-1}, mUserLockedFields=0, mUserVisibleTaskShown=false, mVibratio
+
+---- 应用级通知开关 ----
+      AppSettings: com.example.tomapp (10948) importance=DEFAULT userSet=false
+
+---- android.text 全文（按行）----
+【观察提醒 · 不是买入信号】
+PIEVERSEUSDT   2026-11-22 16:00
+异动：4h +12.91% ｜ 量比 6.65 ｜ 前 20 根 +8.24% ｜ 日成交额 0.62 亿
+参考入场 4.3115 ｜ 灾难止损 3.5785（−17%）｜ 48h 目标 4.7858（+11%，48h 内触及概率约 50%）
+⚠ 没有验证过的优势：同类事件扣费后均值 +4.9%/笔，但中位 +0.4%、胜率 51%，最坏 −36%；48h 到期无条件平。本提醒只用于收敛注意力，不构成方向与仓位建议。

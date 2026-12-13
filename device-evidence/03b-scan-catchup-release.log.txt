@@ -1,0 +1,35 @@
+12-13 11:19:50.467 I/flutter (24705): 🔧 callbackDispatcher: 后台服务回调已启动
+12-13 11:19:50.474 I/flutter (24705): 🔧 callbackDispatcher: 通知插件已初始化
+12-13 11:19:50.474 I/flutter (24705): 🔧 callbackDispatcher: 已设置为前台服务
+12-13 11:19:50.477 I/flutter (24705): 🔧 callbackDispatcher: PumpDetector 已创建，阈值: 2.0%
+12-13 11:19:50.477 I/flutter (24705): 🔧 callbackDispatcher: 规则 R 扫描器已就绪
+12-13 11:19:55.478 I/flutter (24705): 🔧 callbackDispatcher: 定时器触发 #1
+12-13 11:19:55.479 I/flutter (24705): [RuleR] 开始扫描 bar=2026-12-12T20:00:00.000Z（补扫）
+12-13 11:19:56.343 I/flutter (24705): [RuleR] ⚠ 候选数 51 超过本根预算 17，丢弃 34 个（估算涨幅最小的一批）
+12-13 11:19:57.921 I/flutter (24705): [RuleR] 扫描完成 RuleRScanOutcome(bar=2026-12-12 20:00:00.000Z, candidates=51, evaluated=17, triggered=0, pushed=0, skippedByBudget=34, failures=0, requests=19, fallback=true, completed=true, skip=null) （宇宙 522，冷却中 0）
+12-13 11:19:58.356 I/flutter (24705): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:00.478 I/flutter (24705): 🔧 callbackDispatcher: 定时器触发 #2
+12-13 11:20:00.842 I/flutter (24705): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:05.479 I/flutter (24705): 🔧 callbackDispatcher: 定时器触发 #3
+12-13 11:20:05.910 I/flutter (24705): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:10.478 I/flutter (24705): 🔧 callbackDispatcher: 定时器触发 #4
+12-13 11:20:10.954 I/flutter (24705): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:15.479 I/flutter (24705): 🔧 callbackDispatcher: 定时器触发 #5
+12-13 11:20:15.836 I/flutter (24705): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:20.478 I/flutter (24705): 🔧 callbackDispatcher: 定时器触发 #6
+12-13 11:20:20.792 I/flutter (24705): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:25.478 I/flutter (24705): 🔧 callbackDispatcher: 定时器触发 #7
+12-13 11:20:25.881 I/flutter (24705): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:30.479 I/flutter (24705): 🔧 callbackDispatcher: 定时器触发 #8
+12-13 11:20:30.955 I/flutter (24705): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:35.479 I/flutter (24705): 🔧 callbackDispatcher: 定时器触发 #9
+12-13 11:20:36.044 I/flutter (24705): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:40.920 I/flutter (27099): 🔧 callbackDispatcher: 后台服务回调已启动
+12-13 11:20:40.957 I/flutter (27099): 🔧 callbackDispatcher: 通知插件已初始化
+12-13 11:20:40.957 I/flutter (27099): 🔧 callbackDispatcher: 已设置为前台服务
+12-13 11:20:40.962 I/flutter (27099): 🔧 callbackDispatcher: PumpDetector 已创建，阈值: 2.0%
+12-13 11:20:40.962 I/flutter (27099): 🔧 callbackDispatcher: 规则 R 扫描器已就绪
+12-13 11:20:45.964 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #1
+12-13 11:20:46.512 I/flutter (27099): 🔧 callbackDispatcher: 获取到 776 个合约价格
+12-13 11:20:50.965 I/flutter (27099): 🔧 callbackDispatcher: 定时器触发 #2
+12-13 11:20:51.531 I/flutter (27099): 🔧 callbackDispatcher: 获取到 776 个合约价格

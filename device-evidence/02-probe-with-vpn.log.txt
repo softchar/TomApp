@@ -1,0 +1,7 @@
+12-13 11:05:07.239 I/flutter (23694): [RuleR] probe ==== 开始 baseUrl=https://fapi.binance.com ====
+12-13 11:05:07.247 I/flutter (23694): [RuleR] probe dns ok: 198.18.0.9/IPv4 (7ms)
+12-13 11:05:07.973 I/flutter (23694): [RuleR] probe ping status=200 bytes=2 body="{}" elapsed=724ms
+12-13 11:05:08.500 I/flutter (23694): [RuleR] exchangeInfo: USDT 永续可交易 522 个
+12-13 11:05:08.501 I/flutter (23694): [RuleR] probe exchangeInfo ok: usdtPerpetual=522 btcTickSize=0.10 (525ms)
+12-13 11:05:08.685 I/flutter (23694): [RuleR] probe klines ok: bars=2 lastClose=47994.6 lastOpenUtc=2026-12-13T00:00:00.000Z (184ms)
+12-13 11:05:08.686 I/flutter (23694): [RuleR] probe ==== 结束 ====
