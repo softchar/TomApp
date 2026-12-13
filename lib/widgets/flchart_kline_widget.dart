@@ -1,6 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:tomapp/models/kline_data.dart';
+import 'package:tomapp/services/kline_viewport.dart';
 import 'package:tomapp/services/theme_provider.dart';
 
 /// fl_chart 原生绘制的 K 线图组件。
@@ -76,11 +77,18 @@ class _FlChartKlineWidgetState extends State<FlChartKlineWidget> {
     return v;
   }
 
-  /// 价格格式化：≥100 两位小数，≥1 三位，否则五位（适配不同量级币价）。
-  String _fmtPrice(double p) {
-    if (p >= 100) return p.toStringAsFixed(2);
-    if (p >= 1) return p.toStringAsFixed(3);
-    return p.toStringAsFixed(5);
+  /// 由**轴跨度**决定小数位，保证 5 个刻度位数一致。
+  ///
+  /// 旧实现按每个刻度自身量级取位数，同一根轴上会出现 `99.984` 与 `100.00` 并存；
+  /// 跨度小的周期（1m）还会因为位数不足把相邻刻度显示成同一个值。
+  static int decimalsForSpan(double span) {
+    final s = span.abs();
+    if (s >= 100) return 1;
+    if (s >= 10) return 2;
+    if (s >= 0.05) return 3;
+    if (s >= 0.005) return 4;
+    if (s >= 0.0005) return 5;
+    return 6;
   }
 
   /// 时间轴格式：日级周期显 MM/DD，小时级显 MM/DD HH:MM，分钟级显 HH:MM。
@@ -107,6 +115,28 @@ class _FlChartKlineWidgetState extends State<FlChartKlineWidget> {
     super.didUpdateWidget(oldWidget);
     final n = widget.data.length;
     if (n == 0) return;
+
+    // 周期切换：索引是周期相关的，不能跨周期复用。
+    // 以「切换前那一屏最右一根的时间」为锚重新定位，用户停留在历史位置时不会跳走，
+    // 跟随最新时直接钉到最后一根（否则会停在上一段过时数据上，看着像"窗口没自适应"）。
+    if (oldWidget.interval != widget.interval) {
+      final oldData = oldWidget.data;
+      int? anchorMs;
+      if (oldData.isNotEmpty) {
+        final oldRight =
+            _cl(_rightEdge, 0, (oldData.length - 1).toDouble()).round();
+        anchorMs = oldData[oldRight].time.millisecondsSinceEpoch;
+      }
+      _rightEdge = KlineViewport.reanchorRightEdge(
+        barTimesMs: widget.data
+            .map((k) => k.time.millisecondsSinceEpoch)
+            .toList(growable: false),
+        anchorTimeMs: anchorMs,
+        followLatest: _followLatest,
+      ).toDouble();
+      return;
+    }
+
     if (_followLatest) {
       _rightEdge = (n - 1).toDouble(); // 跟随最新 → 钉到右端
     } else {
@@ -148,8 +178,13 @@ class _FlChartKlineWidgetState extends State<FlChartKlineWidget> {
           final width = c.maxWidth;
           final chartW = width - _priceAxisWidth; // 蜡烛区宽度（右侧留价格刻度）
           final capacity = (chartW / _candleStep).floor().clamp(1, 1 << 30);
-          final endIdx = _cl(_rightEdge, 0, (n - 1).toDouble()).round();
-          final startIdx = (endIdx - capacity + 1).clamp(0, endIdx < 0 ? 0 : endIdx);
+          final vis = KlineViewport.visibleRange(
+            barCount: n,
+            rightEdge: _rightEdge,
+            capacity: capacity,
+          );
+          final startIdx = vis.start;
+          final endIdx = vis.end;
           final maxX = (chartW / _candleStep).clamp(1.0, 1e9).toDouble();
 
           // 收集可见蜡烛 + 成交量 + 价格极值 + 可见 MA 点
@@ -202,15 +237,15 @@ class _FlChartKlineWidgetState extends State<FlChartKlineWidget> {
             }
           }
 
-          // Y 范围：跟随可见蜡烛 + MA 极值，最小半宽 = 中心价 ±8%。
-          final center = (dataMin + dataMax) / 2;
-          final dataHalf = (dataMax - dataMin) / 2;
-          final minHalf = center.abs() * 0.08;
-          final half = dataHalf > minHalf ? dataHalf : minHalf;
-          final yMin = center - half;
-          final yMax = center + half;
+          // Y 范围：跟随可见蜡烛 + MA 极值，只留固定比例余量。
+          // 不再有"最小 ±8%×价格"地板——那会让 1m/5m 的小波动被压成一条横线。
+          final yr = KlineViewport.priceRange(dataMin: dataMin, dataMax: dataMax);
+          final yMin = yr.min;
+          final yMax = yr.max;
 
-          final priceH = c.maxHeight * 0.85;
+          // 价格区用满父容器高度（父级 Column 已按 85/15 切好价格与成交量），
+          // 只给底部时间轴留 12px 文字带——旧实现再乘 0.85，导致底部一条死白边。
+          final priceH = c.maxHeight - 12;
           final yRange = yMax - yMin;
           final lastClose = data[endIdx].close;
           final prevClose = endIdx >= 1 ? data[endIdx - 1].close : lastClose;
@@ -222,7 +257,8 @@ class _FlChartKlineWidgetState extends State<FlChartKlineWidget> {
           final changeText =
               '${changePct >= 0 ? '+' : ''}${changePct.toStringAsFixed(2)}%';
 
-          // 右侧价格刻度（5 档）
+          // 右侧价格刻度（5 档）——小数位由轴跨度统一决定
+          final tickDecimals = decimalsForSpan(yMax - yMin);
           final priceTicks = <Widget>[];
           for (var i = 0; i <= 4; i++) {
             final p = yMin + (yMax - yMin) * i / 4;
@@ -230,7 +266,7 @@ class _FlChartKlineWidgetState extends State<FlChartKlineWidget> {
             priceTicks.add(Positioned(
               right: 2,
               top: y - 8,
-              child: Text(_fmtPrice(p),
+              child: Text(p.toStringAsFixed(tickDecimals),
                   style: const TextStyle(color: Colors.grey, fontSize: 10)),
             ));
           }
@@ -317,7 +353,7 @@ class _FlChartKlineWidgetState extends State<FlChartKlineWidget> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 3, vertical: 1),
                           color: priceColor,
-                          child: Text(_fmtPrice(lastClose),
+                          child: Text(lastClose.toStringAsFixed(tickDecimals),
                               style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 10,
