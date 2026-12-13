@@ -1,0 +1,6 @@
+# CI 在 Ubuntu 上跑 `flutter build apk` → 会执行 android/gradlew（shell 脚本）。
+# Windows 下 core.autocrlf=true 会把它 checkout 成 CRLF，shebang 变成
+# "#!/usr/bin/env bash\r" → Linux 上直接 "bad interpreter"。这里强制 LF。
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+*.sh text eol=lf
