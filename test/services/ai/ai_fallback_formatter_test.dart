@@ -61,6 +61,24 @@ void main() {
       ));
       expect(text, contains('BTCUSDT'));
     });
+
+    test('规则 R 摘要含异动、价位与事件后走势', () {
+      final text = AiFallbackFormatter.format(buildRuleRTestContext());
+
+      expect(text, contains('RIVERUSDT 4h'));
+      expect(text, contains('本根涨跌 12.9%'));
+      expect(text, contains('量比 3.4'));
+      expect(text, contains('前 20 根累计 8.3%'));
+      // 价位按量级格式化（3 位小数；不锁具体末位，避免浮点舍入差异）
+      expect(text, contains('事件根收盘 4.31'));
+      expect(text, contains('灾难止损位 3.57'));
+      expect(text, contains('48h 目标位 4.78'));
+      // 事件后走势：最近收盘 + 相对入场 + 已过根数
+      expect(text, contains('事件之后'));
+      expect(text, contains('最近收盘 4.21'));
+      expect(text, contains('已过 3 根 4h'));
+      expect(text, contains('未调用云端模型'));
+    });
   });
 }
 

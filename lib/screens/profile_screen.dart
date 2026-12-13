@@ -17,6 +17,7 @@ import '../screens/backtest_screen.dart';
 import '../screens/rebound_test_screen.dart';
 import '../services/ai/ai_settings.dart';
 import 'ai_settings_screen.dart';
+import 'rule_r_observations_screen.dart';
 
 /// 构建时间戳，由 `flutter run --dart-define=BUILD_TIME=...` 注入。
 /// 用于在「我的」页确认手机上运行的究竟是哪一次构建（每次部署都不同）。
@@ -349,6 +350,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 );
               },
+            ),
+          ),
+          const SizedBox(height: 32),
+          // 规则 R 观察记录（只读）
+          _buildSectionHeader('规则 R（观察提醒）'),
+          Card(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: ListTile(
+              leading: const Icon(Icons.insights),
+              title: const Text('观察记录'),
+              subtitle: const Text('4h 收盘后评估，命中才记录；点任意一条可 AI 解读'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const RuleRObservationsScreen(),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 32),

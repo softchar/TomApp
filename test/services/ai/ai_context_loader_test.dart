@@ -58,7 +58,7 @@ void main() {
       );
     });
 
-    test('已收盘 K 线不足 40 根时抛 StateError（不静默传半截数据）', () async {
+    test('已收盘 K 线不足 40 根：不抛错，返回无 K 线的降级上下文', () async {
       final raws = List.generate(
         30,
         (i) => _bar(now.subtract(Duration(minutes: 15 * (30 - i))), 3000.0 + i),
@@ -70,10 +70,12 @@ void main() {
         clock: () => now,
       );
 
-      expect(
-        () => loader.load(buildTestSignal(timestamp: now)),
-        throwsA(isA<StateError>()),
-      );
+      final ctx = await loader.load(buildTestSignal(timestamp: now));
+      // 信号自身数值仍在（本地摘要可用），但不喂半截 K 线、不算半截指标
+      expect(ctx.bars, isEmpty);
+      expect(ctx.metrics['score'], 68);
+      expect(ctx.metrics.containsKey('rsi'), isFalse);
+      expect(ctx.metrics.containsKey('atr'), isFalse);
     });
 
     test('指标与资金费率进入 metrics', () async {

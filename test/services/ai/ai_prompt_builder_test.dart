@@ -35,6 +35,18 @@ void main() {
       expect(AiPromptBuilder.version, greaterThan(0));
     });
 
+    test('规则 R 上下文注入规则 R 字段字典，不混入反弹字段', () {
+      final prompt = AiPromptBuilder.build(buildRuleRTestContext());
+
+      expect(prompt.system, contains('barsSinceEvent'));
+      expect(prompt.system, contains('灾难止损'));
+      expect(prompt.system, isNot(contains('dropMagnitude')));
+      expect(prompt.system, isNot(contains('死猫')));
+      expect(prompt.user, contains('观察提醒'));
+      expect(prompt.user, contains('"move":0.1291'));
+      expect(prompt.user, contains('RIVERUSDT'));
+    });
+
     test('镜像 40 根 K 线时 token 规模在预算内（字符数上界）', () {
       final ctx = buildTestContext();
       final prompt = AiPromptBuilder.build(ctx);

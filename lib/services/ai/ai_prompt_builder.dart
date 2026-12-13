@@ -60,6 +60,23 @@ class AiPromptBuilder {
     'barsSinceDropEnd': '自下跌段低点以来已过的 K 线根数',
   };
 
+  /// 规则 R（4h 放量异动观察提醒）的字段字典。
+  ///
+  /// 口径来自 `research/pump-rule-final.md`：规则 R 只做**观察提醒**，
+  /// 不构成买入信号。因此字典里刻意不出现"胜率/期望收益"暗示。
+  static const Map<String, String> _ruleRDictionary = {
+    'move': '事件根（4h）涨幅，0-1 比例（0.1291 = +12.91%）',
+    'volumeRatio': '本根成交量 / 前 20 根均量，≥3 才算放量异动',
+    'prior20': '事件根之前 20 根累计涨幅，0-1 比例（0.083 = +8.3%）',
+    'liqUsdt': '前 30 天日均成交额（USDT），规则要求 < 5 亿才纳入观察',
+    'entry': '事件根收盘价',
+    'stopPrice': '灾难止损参考位（入场 × 0.83，来自实测 MAE 10 分位）',
+    'targetPrice': '48h 目标参考位（入场 × 1.11，来自 MFE 中位）',
+    'barsSinceEvent': '事件根之后已收的 4h 根数',
+    'lastClose': '最近一根已收盘 4h 的收盘价',
+    'pctSinceEntry': '最近收盘相对入场价的变化比例（0.05 = 已高于入场 5%）',
+  };
+
   /// 构建 prompt。
   static AiPrompt build(AiSignalContext ctx) {
     final dictionary = _dictionaryFor(ctx);
@@ -115,6 +132,8 @@ $outputContract''';
     switch (ctx.kind) {
       case 'rebound':
         return _reboundDictionary;
+      case 'ruleR':
+        return _ruleRDictionary;
       default:
         return const {};
     }

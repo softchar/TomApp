@@ -1,10 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:tomapp/models/rebound_signal.dart';
+import 'package:tomapp/models/rule_r_observation.dart';
 import 'package:tomapp/services/ai/ai_analysis_service.dart';
 import 'package:tomapp/services/ai/ai_cache_store.dart';
 import 'package:tomapp/services/ai/ai_client.dart';
 import 'package:tomapp/services/ai/ai_context_loader.dart';
+import 'package:tomapp/services/ai/ai_rule_r_loader.dart';
 import 'package:tomapp/services/ai/ai_settings.dart';
+import 'package:tomapp/services/ai/ai_signal_context.dart';
 
 /// 单条信号的解读状态机。
 enum AiViewPhase {
@@ -39,11 +42,13 @@ class AiViewState {
 
 /// AI 解读的 Provider（UI 只认它，不直接碰 service）。
 ///
-/// 按信号缓存状态：同一个信号重复打开弹窗不会重复计费（service 里还有一层
-/// 落盘缓存，Provider 这层只是避免重复 loading 抖动）。
+/// 按记录缓存状态，两套业务共用同一份编排/预算/缓存：
+/// - 反弹信号（[ReboundSignal]，15m 上下文）
+/// - 规则 R 观察记录（[RuleRObservation]，4h 上下文）
 class AiAnalysisProvider extends ChangeNotifier {
   final AiSettings settings;
   final AiContextLoader loader;
+  final RuleRAiContextLoader ruleRLoader;
   final AiAnalysisService service;
 
   final Map<String, AiViewState> _states = {};
@@ -51,10 +56,12 @@ class AiAnalysisProvider extends ChangeNotifier {
   AiAnalysisProvider({
     required this.settings,
     AiContextLoader? contextLoader,
+    RuleRAiContextLoader? ruleRContextLoader,
     AiClient? client,
     AiCacheStore? cacheStore,
     AiAnalysisService? analysisService,
   })  : loader = contextLoader ?? ReboundAiContextLoader(),
+        ruleRLoader = ruleRContextLoader ?? RuleRAiContextLoader(),
         service = analysisService ??
             AiAnalysisService(
               client: client ?? OpenAiCompatClient(),
@@ -62,15 +69,44 @@ class AiAnalysisProvider extends ChangeNotifier {
               cacheStore: cacheStore,
             );
 
-  AiViewState stateFor(ReboundSignal signal) =>
-      _states[_key(signal)] ?? AiViewState.idle;
-
-  /// 信号维度的稳定 key（symbol + 周期 + 确认 K 线时间）。
-  static String _key(ReboundSignal s) =>
+  // ── 键 ──────────────────────────────────────────────────
+  /// 反弹信号键（symbol + 周期 + 确认 K 线时间）。
+  static String keyForSignal(ReboundSignal s) =>
       '${s.symbol}|${s.timeframe}|${s.timestamp.millisecondsSinceEpoch}';
 
-  Future<void> analyze(ReboundSignal signal, {bool forceRefresh = false}) async {
-    final key = _key(signal);
+  /// 规则 R 键（事件根收盘时间；同一次事件只算一次）。
+  static String keyForObservation(RuleRObservation o) =>
+      '${o.symbol}|4h|${o.barCloseTimeUtc.millisecondsSinceEpoch}';
+
+  AiViewState stateFor(ReboundSignal signal) =>
+      _states[keyForSignal(signal)] ?? AiViewState.idle;
+
+  AiViewState stateForObservation(RuleRObservation observation) =>
+      _states[keyForObservation(observation)] ?? AiViewState.idle;
+
+  /// 反弹信号解读。
+  Future<void> analyze(ReboundSignal signal, {bool forceRefresh = false}) {
+    return _run(keyForSignal(signal), () => loader.load(signal),
+        forceRefresh: forceRefresh);
+  }
+
+  /// 规则 R 观察记录解读。
+  Future<void> analyzeObservation(
+    RuleRObservation observation, {
+    bool forceRefresh = false,
+  }) {
+    return _run(
+      keyForObservation(observation),
+      () => ruleRLoader.load(observation),
+      forceRefresh: forceRefresh,
+    );
+  }
+
+  Future<void> _run(
+    String key,
+    Future<AiSignalContext> Function() load, {
+    bool forceRefresh = false,
+  }) async {
     final current = _states[key];
     if (current != null && current.phase == AiViewPhase.loading) return;
 
@@ -78,7 +114,7 @@ class AiAnalysisProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final context = await loader.load(signal);
+      final context = await load();
       final outcome =
           await service.analyze(context, forceRefresh: forceRefresh);
       _states[key] = AiViewState(
@@ -95,7 +131,7 @@ class AiAnalysisProvider extends ChangeNotifier {
   }
 
   void reset(ReboundSignal signal) {
-    _states.remove(_key(signal));
+    _states.remove(keyForSignal(signal));
     notifyListeners();
   }
 

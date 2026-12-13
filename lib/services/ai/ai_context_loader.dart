@@ -49,27 +49,7 @@ class ReboundAiContextLoader implements AiContextLoader {
     final nowUtc = clock().toUtc();
     final tfMs = timeframeMs(signal.timeframe);
 
-    final raw = await fetchKlines(
-      symbol: signal.symbol,
-      interval: signal.timeframe,
-      limit: fetchLimit,
-    );
-    final all = raw
-        .whereType<List<dynamic>>()
-        .map(KlineData.fromBinanceResponse)
-        .toList(growable: false);
-
-    // 只用已收盘 K 线：这是唯一实现点，调用侧不再二次裁剪。
-    final closed = all
-        .where((k) => k.time.millisecondsSinceEpoch + tfMs <= nowUtc.millisecondsSinceEpoch)
-        .toList(growable: false);
-    if (closed.length < AiSignalContext.maxBars) {
-      throw StateError('已收盘 K 线不足（${closed.length} 根），暂无法解读');
-    }
-    final window = closed.sublist(closed.length - AiSignalContext.maxBars);
-
-    final indicators = TechnicalIndicators();
-    final volumeRatio = _volumeRatio(closed);
+    // 信号自身的数值不依赖网络，先备好——行情取不到时仍能出本地摘要。
     final metrics = <String, num>{
       'dropMagnitude': signal.dropMagnitude,
       'recoveryRatio': signal.recoveryRatio,
@@ -81,11 +61,41 @@ class ReboundAiContextLoader implements AiContextLoader {
       'swingHighPrice': signal.swingHighPrice,
     };
 
-    final atr = indicators.atr(closed, period: 14);
-    if (atr != null) metrics['atr'] = atr;
-    final rsi = indicators.rsi(closed, period: 14);
-    if (rsi != null) metrics['rsi'] = rsi;
-    if (volumeRatio != null) metrics['volumeRatio'] = volumeRatio;
+    var window = const <KlineData>[];
+    try {
+      final raw = await fetchKlines(
+        symbol: signal.symbol,
+        interval: signal.timeframe,
+        limit: fetchLimit,
+      );
+      final all = raw
+          .whereType<List<dynamic>>()
+          .map(KlineData.fromBinanceResponse)
+          .toList(growable: false);
+
+      // 只用已收盘 K 线：这是唯一实现点，调用侧不再二次裁剪。
+      final closed = all
+          .where((k) =>
+              k.time.millisecondsSinceEpoch + tfMs <=
+              nowUtc.millisecondsSinceEpoch)
+          .toList(growable: false);
+      if (closed.length >= AiSignalContext.maxBars) {
+        window = closed.sublist(closed.length - AiSignalContext.maxBars);
+
+        // 指标只在窗口足够时才算——不足时宁可不给，也不给错的值。
+        final indicators = TechnicalIndicators();
+        final atr = indicators.atr(closed, period: 14);
+        if (atr != null) metrics['atr'] = atr;
+        final rsi = indicators.rsi(closed, period: 14);
+        if (rsi != null) metrics['rsi'] = rsi;
+        final volumeRatio = _volumeRatio(closed);
+        if (volumeRatio != null) metrics['volumeRatio'] = volumeRatio;
+      }
+    } catch (_) {
+      // 行情不可用 / K 线不足：只带信号自身数值的降级上下文。
+      // 服务层看到 bars 为空会跳过云端调用（不花钱、不产出低质答案）。
+      window = const <KlineData>[];
+    }
 
     FundingRate? funding;
     try {

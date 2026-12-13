@@ -85,8 +85,36 @@ class AiFallbackFormatter {
     final head = StringBuffer('${ctx.symbol} ${ctx.timeframe}：');
     if (move != null) head.write('本根涨跌 ${(move * 100).toStringAsFixed(1)}%');
     if (volRatio != null) head.write('，量比 ${volRatio.toStringAsFixed(1)}');
-    if (prior20 != null) head.write('，前 20 根累计 ${(prior20 * 100).toStringAsFixed(1)}%');
+    if (prior20 != null) {
+      head.write('，前 20 根累计 ${(prior20 * 100).toStringAsFixed(1)}%');
+    }
     parts.add('${head.toString()}。');
+
+    final entry = _num(m, 'entry');
+    final stop = _num(m, 'stopPrice');
+    final target = _num(m, 'targetPrice');
+    if (entry != null) {
+      final line = StringBuffer('参考价位：事件根收盘 ${_price(entry)}');
+      if (stop != null) line.write('，灾难止损位 ${_price(stop)}');
+      if (target != null) line.write('，48h 目标位 ${_price(target)}');
+      parts.add('${line.toString()}。');
+    }
+
+    final lastClose = _num(m, 'lastClose');
+    final sinceEntry = _num(m, 'pctSinceEntry');
+    final barsSince = _num(m, 'barsSinceEvent');
+    if (lastClose != null) {
+      final line = StringBuffer('事件之后：');
+      line.write('最近收盘 ${_price(lastClose)}');
+      if (sinceEntry != null) {
+        line.write('（相对入场 ${(sinceEntry * 100).toStringAsFixed(1)}%）');
+      }
+      if (barsSince != null) {
+        line.write('，已过 ${barsSince.toStringAsFixed(0)} 根 4h');
+      }
+      parts.add('${line.toString()}。');
+    }
+
     parts.add('（本条为本地规则摘要，未调用云端模型）');
     return parts.join('\n');
   }

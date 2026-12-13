@@ -44,6 +44,7 @@ lib/services/ai/
   ai_client.dart            OpenAI 兼容客户端 + 失败分类
   ai_signal_context.dart    上下文数据类 + K 线紧凑编码
   ai_context_loader.dart    信号 → 上下文（网络，可注入假数据源）
+  ai_rule_r_loader.dart     规则 R 记录 → 4h 上下文（离线可降级）
   ai_prompt_builder.dart    prompt（纯函数，含字段字典与红线）
   ai_interpretation.dart    输出模型 + 严格解析器 + 落库记录
   ai_grounding_check.dart   幻觉闸门（纯函数）
@@ -87,22 +88,42 @@ lib/screens/ai_settings_screen.dart        设置页（key/模型/上限/测试�
   **绝不内置厂商 key**——客户端 key 一定可被提取。
 - **LLM 输出不进入信号链**。解读结果不参与检测、回测、通知，只做展示。理由：不可复现
   （T=0 仍有随机性），进决策路径就无法归因。
-- Rule R 观察提醒尚未接入（`AiSignalContext.kind` 已预留 `ruleR` 分支与字段字典位）。
+- Rule R 已接入（见下节「规则 R 接入」）。
 - 端侧兜底模型（`flutter_edge_ai` + Qwen3 0.6B）未实现，优先级低于云端路径。
+
+## 规则 R 接入（第二阶段）
+
+规则 R 的观察记录以往只活在本地通知里（划掉就没了）。现在：
+
+- 新增 `lib/screens/rule_r_observations_screen.dart`：「我 → 规则 R（观察提醒）→ 观察记录」，
+  列表最多 50 条（存储上限 1000），点任意一条 → 同一个 AI 弹窗。
+- 新增 `lib/services/ai/ai_rule_r_loader.dart`：4h 上下文 + 规则 R 专属字段字典
+  （`move` / `volumeRatio` / `prior20` / `liqUsdt` / `entry` / `stopPrice` / `targetPrice` /
+  `barsSinceEvent` / `lastClose` / `pctSinceEntry`）。
+- **事件后走势由代码算好喂进去**（`barsSinceEvent` 用时间算术、`pctSinceEntry` 用最近收盘），
+  模型仍然不做任何计算——这是数值对齐闸门能守住的前提。
+
+### 一条重要的降级改动
+
+两个装载器都改成了**失败不抛错**：拿不到 K 线时返回只带业务字段的上下文（`bars` 为空），
+服务层看到 `bars.isEmpty` 直接返回 `AiOutcomeKind.noMarketData` 并展示本地摘要。
+好处有三：
+1. 无网/币安不可达时，用户仍然看到可读摘要（不是空白弹窗）；
+2. 上下文不完整时**不花钱**调模型（也不会产出低质答案）；
+3. `barsSinceEvent` 这类纯时间算术的指标离线也算得出来。
 
 ## 验证记录（2026-12-13）
 
 | 项 | 结果 |
 |---|---|
 | `flutter analyze` | **0 error**（仅剩 2 条既有 `integration_test` 缺依赖）；本改动新增 0 条 issue |
-| `flutter test test/services/ai` + 弹窗 widget 测试 | **46 passed** |
+| AI 相关测试 | **55 passed**（services/ai 48 + 弹窗 widget 3 + 规则 R 列表 widget 2 + 其它） |
 | `flutter test`（全量） | 373 passed / **11 failed**，11 个与基线 `33da35d` 完全同名同文件（websocket 3、pump_alert 2、test_data_generator 1、test_orchestrator 2、technical_indicators 1、trade_simulator 1、widget_test 1），非本次引入 |
 | release APK | `build/app/outputs/flutter-apk/app-release.apk` = 11.6 MB（arm64-only） |
-| 真机（小米 23113RKC6C / Android 16） | 已完成：安装启动无崩溃、「我 → AI 分析」分区显示正确副标题、AI 设置页完整渲染（默认值/base URL/模型/上限/用量 0/50 · 0 tokens · 0.0000 元）、点「测试连接」正确拦截并提示「请先填写 API Key」 |
-| 真机未完成 | ① 弹窗的真机渲染（设备当前无法直连币安，看板无信号行可点；弹窗渲染由 400px/320px widget 测试覆盖）；② 真实 key 的端到端调用（无可用 key，不伪造） |
+| 真机（小米 23113RKC6C / Android 16） | 已完成（第一阶段）：安装启动无崩溃、「我 → AI 分析」分区显示正确副标题、AI 设置页完整渲染（默认值/base URL/模型/上限/用量 0/50 · 0 tokens · 0.0000 元）、点「测试连接」正确拦截并提示「请先填写 API Key」 |
+| 真机未完成 | ① 弹窗的真机渲染（设备当前无法直连币安，看板无信号行可点；弹窗渲染由 400px/320px widget 测试覆盖）；② 真实 key 的端到端调用（无可用 key，不伪造）；③ 规则 R 列表页真机渲染（复跑该阶段时手机处于锁屏，无法操作；渲染由 widget 测试覆盖） |
 
 ## 下一步（按 ROI）
 
 1. 用户填入自己的 key，跑一次真实调用，确认 token 数与延迟与本节估算一致。
-2. Rule R 观察提醒接入同一套 `AiContextLoader`（复用 prompt/闸门/预算）。
-3. 研究副驾流程（CLI，不进 App）：AI 提假设 → 写 Dart 回测 → 过 promotion gate。
+2. 研究副驾流程（CLI，不进 App）：AI 提假设 → 写 Dart 回测 → 过 promotion gate。

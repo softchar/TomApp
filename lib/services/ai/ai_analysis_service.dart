@@ -33,6 +33,9 @@ enum AiOutcomeKind {
 
   /// 两次都出现输入中不存在的数字。
   ungrounded,
+
+  /// 行情数据不可用（拿不到已收盘 K 线）：不调用模型，直接本地摘要。
+  noMarketData,
 }
 
 class AiAnalysisOutcome {
@@ -131,6 +134,15 @@ class AiAnalysisService {
         kind: AiOutcomeKind.overBudget,
         fallbackText: fallback,
         message: '已达到今日 ${config.dailyLimit} 次上限，已显示本地摘要',
+      );
+    }
+
+    // 没有已收盘 K 线 = 上下文不完整：调用只会产出低质答案，直接降级。
+    if (ctx.bars.isEmpty) {
+      return AiAnalysisOutcome(
+        kind: AiOutcomeKind.noMarketData,
+        fallbackText: fallback,
+        message: '行情数据不可用，已显示本地摘要',
       );
     }
 

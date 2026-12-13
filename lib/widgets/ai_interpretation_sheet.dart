@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:tomapp/models/rebound_signal.dart';
+import 'package:tomapp/models/rule_r_observation.dart';
 import 'package:tomapp/providers/ai_analysis_provider.dart';
 import 'package:tomapp/services/ai/ai_analysis_service.dart';
 import 'package:tomapp/services/ai/ai_config.dart';
 import 'package:tomapp/services/ai/ai_interpretation.dart';
 import 'package:tomapp/services/theme_provider.dart';
 
-/// 打开「AI 解读」底部弹窗。
+/// 打开「AI 解读」底部弹窗（反弹信号）。
 ///
 /// 调用方只给信号，不关心取数/预算/降级——全部由 [AiAnalysisProvider] 处理。
 Future<void> showAiInterpretationSheet(
@@ -15,8 +16,42 @@ Future<void> showAiInterpretationSheet(
   ReboundSignal signal, {
   bool forceRefresh = false,
 }) {
+  return _showSheet(
+    context,
+    subtitle: '${signal.symbol} · ${signal.timeframe} · ${_hhmm(signal.timestamp)}',
+    trigger: (p) => p.analyze(signal, forceRefresh: forceRefresh),
+    refresh: (p) => p.analyze(signal, forceRefresh: true),
+    select: (p) => p.stateFor(signal),
+  );
+}
+
+/// 打开「AI 解读」底部弹窗（规则 R 观察记录）。
+///
+/// 与反弹共用同一套 prompt 契约、三道闸门、预算与缓存，只有上下文装载器不同。
+Future<void> showAiObservationSheet(
+  BuildContext context,
+  RuleRObservation observation, {
+  bool forceRefresh = false,
+}) {
+  return _showSheet(
+    context,
+    subtitle:
+        '${observation.symbol} · 4h · ${_hhmm(observation.barCloseTimeUtc)}',
+    trigger: (p) => p.analyzeObservation(observation, forceRefresh: forceRefresh),
+    refresh: (p) => p.analyzeObservation(observation, forceRefresh: true),
+    select: (p) => p.stateForObservation(observation),
+  );
+}
+
+Future<void> _showSheet(
+  BuildContext context, {
+  required String subtitle,
+  required Future<void> Function(AiAnalysisProvider) trigger,
+  required Future<void> Function(AiAnalysisProvider) refresh,
+  required AiViewState Function(AiAnalysisProvider) select,
+}) {
   final provider = context.read<AiAnalysisProvider>();
-  provider.analyze(signal, forceRefresh: forceRefresh);
+  trigger(provider);
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -26,19 +61,34 @@ Future<void> showAiInterpretationSheet(
     ),
     builder: (_) => ChangeNotifierProvider<AiAnalysisProvider>.value(
       value: provider,
-      child: _AiInterpretationBody(signal: signal),
+      child: _AiInterpretationBody(
+        subtitle: subtitle,
+        refresh: () => refresh(provider),
+        select: select,
+      ),
     ),
   );
 }
 
 class _AiInterpretationBody extends StatelessWidget {
-  final ReboundSignal signal;
+  /// 副标题（币种 · 周期 · 时间），由调用方决定来源。
+  final String subtitle;
 
-  const _AiInterpretationBody({required this.signal});
+  /// 「重新解读」动作（绕过缓存）。
+  final Future<void> Function() refresh;
+
+  /// 从 Provider 里取出本条记录的状态。
+  final AiViewState Function(AiAnalysisProvider) select;
+
+  const _AiInterpretationBody({
+    required this.subtitle,
+    required this.refresh,
+    required this.select,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AiAnalysisProvider>().stateFor(signal);
+    final state = select(context.watch<AiAnalysisProvider>());
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     return SafeArea(
       child: Padding(
@@ -81,21 +131,14 @@ class _AiInterpretationBody extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('AI 解读', style: AppTextStyles.bodyMedium),
-                Text(
-                  '${signal.symbol} · ${signal.timeframe} · ${_hhmm(signal.timestamp)}',
-                  style: AppTextStyles.labelSmall,
-                ),
+                Text(subtitle, style: AppTextStyles.labelSmall),
               ],
             ),
           ),
           IconButton(
             tooltip: '重新解读',
             iconSize: 18,
-            onPressed: state.phase == AiViewPhase.loading
-                ? null
-                : () => context
-                    .read<AiAnalysisProvider>()
-                    .analyze(signal, forceRefresh: true),
+            onPressed: state.phase == AiViewPhase.loading ? null : refresh,
             icon: const Icon(Icons.refresh, color: AppColors.textSecondary),
           ),
           IconButton(
@@ -273,9 +316,12 @@ class _AiInterpretationBody extends StatelessWidget {
     );
   }
 
-  static String _hhmm(DateTime t) {
-    final local = t.toLocal();
-    return '${local.hour.toString().padLeft(2, '0')}:'
-        '${local.minute.toString().padLeft(2, '0')}';
-  }
+  /// 本地时间 HH:mm（展示用；所有存储与判定仍是 UTC）。
+}
+
+/// 本地时间 HH:mm（弹窗副标题用；所有存储与判定仍是 UTC）。
+String _hhmm(DateTime t) {
+  final local = t.toLocal();
+  return '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
 }

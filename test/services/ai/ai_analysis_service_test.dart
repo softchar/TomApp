@@ -170,6 +170,17 @@ void main() {
       expect(outcome.message, contains('API Key'));
     });
 
+    test('行情不可用（无 K 线）：不调用模型、降级为 noMarketData', () async {
+      final client = _FakeClient([validModelOutput]);
+      final service = buildService(client);
+      final ctx = buildTestContext(barCount: 0);
+
+      final outcome = await service.analyze(ctx);
+      expect(client.calls, 0);
+      expect(outcome.kind, AiOutcomeKind.noMarketData);
+      expect(outcome.fallbackText, isNotEmpty);
+    });
+
     test('任何分支的 fallbackText 都非空（UI 永远有内容）', () async {
       final cases = <_FakeClient>[
         _FakeClient([validModelOutput],
