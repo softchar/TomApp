@@ -28,7 +28,7 @@
 门槛比较带 `1e-9` 相对容差，避免 `120/100 − 1 = 0.19999999999999996`
 把「恰好 20%」判成合规。
 
-## 3. 数据源与请求预算
+## 3. 数据源与请求预算（两阶段）
 
 只用 fapi 三个公开接口，沿用项目现有写法（`http` 包 +
 `BinanceApiService.currentBaseUrl` + 10s 超时，不新增依赖）：
@@ -36,83 +36,95 @@
 1. `GET /fapi/v1/exchangeInfo` —— 宇宙（`contractType=PERPETUAL` &&
    `status=TRADING` && `quoteAsset=USDT`）与 `PRICE_FILTER.tickSize`，
    **本地缓存 24h**（一天最多 1 次请求）。
-2. `GET /fapi/v1/ticker/24hr` —— 全市场快照，**每次扫描 1 次**。
-3. `GET /fapi/v1/klines?interval=4h&limit=182` —— **每个候选 1 次**，
-   一次请求同时拿到：事件根与前 21 根（move / vr / prior20）、
-   以及 `quoteAssetVolume` 汇总出的 30 天日均成交额（liq）。
-   `limit=182` → fapi weight = 2。
+2. `GET /fapi/v1/klines?interval=4h&limit=3` —— **第一道：宇宙里每个合约 1 次**，
+   用**已收盘那根的收盘价**算 `move = close(B)/close(B−1) − 1`。
+   `limit<100` → fapi weight = **1**，响应体只有两根 K 线（几百字节）。
+3. `GET /fapi/v1/klines?interval=4h&limit=182` —— **第二道：通过第一道的候选 1 次**，
+   一次拿到量比 / prior20 / 30 天成交额。`100≤limit<500` → weight = **2**。
+4. `GET /fapi/v1/ticker/24hr` —— **每根 bar 1 次，只用于排序**（见 §4），
+   weight 40；失败不影响扫描。
 
-**为什么 liq 不再单独拉 `interval=1d&limit=30`**：fapi 的每根 4h K 线自带
+**为什么 liq 不单独拉 `interval=1d&limit=30`**：fapi 的每根 4h K 线自带
 `quoteAssetVolume`（USDT 计价成交额）。事件根之前 180 根 4h = 整 30 天，
 `Σ quoteAssetVolume ÷ 天数` 就是「前 30 天日均成交额」，与日线口径等价，
 但省掉每个候选 1 次请求。
 
-**请求数上限**：`1 (ticker) + 1 (exchangeInfo, 多数扫描命中缓存为 0)
-+ maxKlineRequests (默认 17) ≤ 19 < 20`。
+**为什么不再是「一次扫描 < 20 个请求」**：要按规则定义算 move，就必须拿到
+**已收盘那根的收盘价**，而全市场只有逐合约请求才能拿到（fapi 没有批量 K 线接口）。
+用 live price 估算会漏事件（§4.1 的真机事故）。所以预算改成 weight 口径：
 
-### 3.1 不漏候选：持久化待评队列（冷启动关键路径）
+| 项 | 整根 bar 消耗 | 单 tick 消耗（预算 105） |
+|---|---|---|
+| `ticker/24hr`（每根 1 次，仅排序） | weight 40 · 1 请求 | 见下 |
+| `klines?limit=3` × 宇宙 522 | weight **522** · 522 请求 | ≤ 104 请求 |
+| `klines?limit=182` × 候选（通常个位数） | weight 2/候选 | 预留 12（第一道未跑完时） |
+| `exchangeInfo`（每天 ≤1 次） | weight 1 · 1 请求 | — |
+| **合计（522 宇宙 / 10 候选）** | **weight ≈ 564 · 请求 ≈ 533** | **weight ≤ 105 · 请求 ≤ 105** |
 
-粗筛只是「必要条件超集」，**冷启动（无快照）时宽松路径会给出几十个候选**
-（真机实测 52–55 个）。如果按单 tick 预算直接截断，排在预算之外的真正 +8% 事件
-会被**静默漏掉** —— 这不是理论情形，全新安装的第一次扫描就是这个状态。
+fapi 限频是 **2400 weight/min/IP**：整根 bar 564 weight = **23.5%**；
+单 tick 105 = **4.4%**，即使 12 tick/min 全都用于扫描也只有 1260（52.5%），
+而实际 522 个合约只在 6 个 tick（~30s）里跑完。
+全市场第一道的响应体总量约 **200–400KB**（每次只有 2 根 K 线）。
 
-因此：本根没评完的候选写进 `rule_r_pending_queue_v1`
-（`{barOpenTimeUtc, remaining:[{symbol, estMove, attempts}], 累计计数}`），
-后续 tick（每 5s）继续评，**直到队列清空才推进 `lastScannedBar`**；
-同一根 bar 的结论累加在队列的计数器里，重启后接着走（不重头扫）。
+### 3.1 不漏：持久化两阶段队列
 
-- 单个候选失败（网络抖动）会**重新入队**，最多 `maxAttempts = 3` 次，
-  仍失败才计入 `failed` 并打日志（不静默）。
-- 跨到新 4h 根时放弃旧队列并打日志（剩余 N 个 + 已评 M 个），不会无限拖。
-- 同一根 bar 跨 tick 继续时重读冷却表，保证同一合约不会在同一根里被推两次。
+宇宙 500+ 个合约，一个 tick 算不完，所以队列落盘、跨 tick 继续：
 
-**权重算术（fapi `/fapi/v1/klines` 的 weight 按 limit 分档）**：
-`limit < 100 → 1`；`100–499 → 2`；`500–999 → 5`；`≥1000 → 10`。
-本实现用 `limit=182` → **weight=2**。
+- `pendingSymbols`：第一道还没检查的合约（含排序提示，只影响**顺序**）；
+- `remaining`：通过第一道的候选，等第二道完整评估；
+- 同一根 bar 的计数器（已检查 / 候选 / 已评估 / 触发 / 推送 / 失败 / 请求数）
+  存在 `rule_r_pending_queue_v2`，**队列清空才推进 `lastScannedBar`**；
+- 单个合约/候选失败会留在队列里重试，最多 `maxAttempts = 3` 次
+  （**每个 tick 最多试一次**，把重试摊到 5s 间隔上，避免一次网络抖动在 1 秒内
+  烧掉全部重试），仍失败才计入 `symbolsFailed` / `failed` 并打日志；
+- 跨到新 4h 根时放弃旧队列并打日志（剩余 N 个 + 已检查 M 个），不会无限拖；
+- 同一根跨 tick 继续时重读冷却表，保证同一合约不会在同一根里被推两次。
 
-| 项 | 单 tick 消耗 |
-|---|---|
-| `ticker/24hr`（全市场，每根 bar 1 次） | weight 40 + 1 请求 |
-| `klines?limit=182` × 17 | weight 34 + 17 请求 |
-| `exchangeInfo`（每天最多 1 次，多数 tick 为 0） | weight 1 + 1 请求 |
-| **合计** | **weight ≤ 75，请求 ≤ 19** |
+单测实测（假数据源计数）：522 个合约 + 1 个真事件 → **6 个 tick 跑完**，
+`symbolsChecked=522`、`candidates=1`、`evaluated=1`、`pushed=1`、
+每个合约恰好被第一道请求一次（`rule_r_queue_test.dart` 第一个用例）。
 
-fapi 的限频是 **2400 weight/min/IP**：单 tick 75 只占 **3.1%**；
-即使 5s tick 全在评（12 tick/min）也只有 900 weight/min（37.5%），
-而实际只有队列排空前的几秒会发生。请求数上限仍是 19 < 20。
-队列长度**不设上限**：60 个候选 = 4 个 tick（约 20s），100 个 ≈ 6 个 tick（约 30s），
-都在同一根 4h 内评完。
+## 4. 第一道过滤：为什么只能是「已收盘收盘价」
 
+### 4.1 真机事故（2026-12-13）
 
-单测实测（假数据源计数，`rule_r_scanner_test.dart`）：
+同一根 `bar=2026-12-13T00:00Z`，两条路径给出相反结论：
 
-| 场景 | 请求数 |
-|---|---|
-| 正常扫描（1 个候选命中、1 个冷却、1 个被粗筛挡掉） | **2**（ticker + klines） |
-| 候选 30 个、预算 4 | **5**（ticker + 4 klines，26 个按估算涨幅排序后丢弃并打日志） |
-| exchangeInfo 冷缓存（当天第一次） | +1 |
+| 路径 | 时刻 | 结果 |
+|---|---|---|
+| 自然边界扫描（有快照，`fallback=false`） | 04:01:33Z（收盘 +93s） | `candidates=0`，只花 1 个请求 |
+| `pm clear` 后冷启动（无快照，宽松路径） | 04:27Z（收盘 +27min） | 58 个候选，含真实 +8.91% 的 `TNSRUSDT` |
 
-⚠ 真实网络下的请求数没有在本机验证（本机连不上 fapi，见第 7 节）。
+根因：旧实现用「上一根收盘后落盘的 `lastPrice` 快照」当基准做
+`live/baseline − 1 ≥ 6%` 估算。而这台机器 02:39Z 才首次启动 App，补扫
+`bar=2026-12-12T20:00Z` 时落下的快照是 **bar 中间时刻**的价格；04:01Z 扫描时
+拿它当基准，等于只算「02:39 → 04:01」这一小段。TNSR 主要在 00:00–02:39 涨，
+剩下的幅度不足 6% → 在第一道就被丢掉。
 
-## 4. 粗筛阈值与「可证明是超集」论证
+原来的「漂移 δ ≤ 2% 仍是安全超集」论证只在「每次扫描都正好在收盘后 90s」时成立；
+**冷启动 / 补扫 / 漏扫一次就破**。
 
-触发条件要求 `lastPrice ≥ 1.08 × 上一根 4h 收盘`。
+### 4.2 现在的口径
 
-**A. 首选（有快照时）**：每次扫描把全市场 `lastPrice` 落盘，标注为
-「刚收盘那根 4h 根的开盘时间」。下一次扫描时
-`估算涨幅 = lastPrice_now / 快照_上一根 − 1 ≥ 6%`。
-- 快照取在收盘后约 90 秒，存在价格漂移 δ；触发事件满足
-  `lastPrice / 真实上一根收盘 ≥ 1.08`，而快照 ≈ 真实收盘 × (1+δ)，
-  所以 `lastPrice / 快照 ≥ 1.08 / (1+δ)`。
-- δ ≤ 2% 时下界为 1.059，**6% 阈值仍然安全**（本实现留的余量是 2pp，
-  即允许 90 秒内 2% 的漂移）。
+第一道直接算 `move = close(B)/close(B−1) − 1`（`RuleRDetector.closedMove`），
+和规则定义一字不差，没有任何实时价参与：
 
-**B. 退化（快照缺失：全新安装 / 清过数据后的补扫）**：
-`lastPrice ≥ 1.06 × 24hLow` **且** `24hHigh / 24hLow ≥ 1.08`。
-- 必然性 1：「上一根 4h 收盘」一定落在最近 24h 内，所以
-  `上一根收盘 ≥ 24hLow`，于是 `lastPrice ≥ 1.08 × 24hLow` 是必要条件。
-- 必然性 2：4h 涨 8% 要求 24h 振幅至少 8%，故 `High/Low ≥ 1.08` 是必要条件。
-- 这两条只做「不做就会漏」的必要条件过滤，不会排除真正触发的事件。
+- `move ≥ 8%` → 进第二道；
+- 数据不足（`closedMove` 返回 null，例如新上市）→ **按「不确定」送进第二道**，
+  绝不当成「不通过」；
+- 唯一允许的排除是「24h 内已提醒过」（规则本身规定的冷却，**排除它不可能漏掉
+  本应提醒的事件**）。
+
+### 4.3 实时价只能排序
+
+`ticker/24hr` 与上次快照现在**只用来决定检查顺序**（`sortHint =
+max(lastPrice/24hLow−1, lastPrice/快照−1)`）：真事件通常排前面、更快出结果，
+但**任何合约都不会因为排序提示低而被跳过**（单测：没有 ticker、`sortHint=0`
+的合约照样被检查并推送）。
+
+快照的边界性也做了标记：`RuleRSnapshot.capturedAtUtc` +
+`RuleRScanOutcome.snapshotAgeSeconds/snapshotIsBoundary`（**收盘后 60–120s 内
+采集才算边界快照**，其它一律只当排序提示）。老数据没有采集时刻 → 按非边界处理。
 
 **明确没有用 `priceChangePercent ≥ 8`** —— 那会漏掉「先跌后涨」的事件
 （24h 净涨幅可能为负，但最后一根本身涨 8%）。
@@ -129,7 +141,9 @@ fapi 的限频是 **2400 weight/min/IP**：单 tick 75 只占 **3.1%**；
 - 持久化只用 `shared_preferences`（不新建数据库）：
   `rule_r_last_scanned_bar` / `rule_r_cooldowns`（24h 冷却）/
   `rule_r_paper_records`（纸面记录 JSON 数组，上限 1000 条）/
-  `rule_r_snapshot_v1`（粗筛快照）/ `rule_r_exchange_info_v1`（tickSize 缓存）。
+  `rule_r_snapshot_v1`（排序提示 + `capturedAtUtc` 采集时刻）/
+  `rule_r_exchange_info_v1`（tickSize 缓存）/
+  `rule_r_pending_queue_v2`（两阶段队列，跨 tick 续跑）。
 
 ## 6. 通知
 
@@ -158,25 +172,31 @@ PIEVERSE 事件根 open 2026-11-22 08:00 UTC → 2026-11-22 16:00）。
 
 - `flutter analyze`：**0 error**（仅剩 2 条与本改动无关的既有
   `integration_test` 缺依赖错误；本改动新增 0 条 issue）。
-- `flutter test test/services/rule_r/`：**62 个用例全绿**
-  - 判定函数 18：正常触发 / move 不足 / move 边界 8% / vr 不足 / vr 边界 3 倍 /
+- `flutter test test/services/rule_r/`：**70 个用例全绿**
+  - 判定函数 22：正常触发 / move 不足 / move 边界 8% / vr 不足 / vr 边界 3 倍 /
     prior20 <5% / prior20 ≥20% / prior20 恰好 20% / 大票排除 / 大票边界 4.99 亿 /
     24h 冷却（1h 拒绝 vs 25h 通过）/ 16–24 UTC 剔除（16、20 点）/ 其余档正常触发 /
-    未收盘那根不参与（两种构造）/ 数据不足 / liq 窗口不含事件根
+    未收盘那根不参与（两种构造）/ 数据不足 / liq 窗口不含事件根 +
+    **closedMove 4**：与 evaluate 的 move 一致 / 未收盘根不参与（涨到 200 也不算）/
+    数据不足与找不到事件根返回 null（必须当「不确定」）/ 没有未收盘根时也能算
   - 文案 13：逐行对照模板 + 价格位数 + 百分比/亿 + UTC+8 跨日
   - 调度 8：4h 取整 / 收盘后 60、89、90s 边界 / 同一根去重 / 下一根 / 补扫
-  - 扫描器 10：粗筛只拉候选 / 冷却省请求 / 同一根只扫一次 / 请求预算 /
-    单合约失败隔离 / 全失败不推进 / ticker 不可用 / exchangeInfo 冷缓存 /
-    快照缺失退化 / 推送失败不写冷却 / 非宇宙合约排除 / Runner.tick 到点才扫
+  - 扫描器 14：第一道用真实收盘价 / **真机假阴性回归（bar 中间快照 + 收盘后回撤
+    仍然命中，并断言旧逻辑比值 0.45% < 6% 必然漏）** / 边界快照标记 /
+    排序提示低的合约不被排除 / 未收盘根不参与 / 同一根只扫一次 / 请求预算 /
+    第一道失败重试 3 次 / 第二道失败重试 3 次 / ticker 不可用不致命 /
+    exchangeInfo 冷缓存 / 推送失败不写冷却 / 非宇宙合约排除 / 剔除窗口不请求 /
+    Runner.tick 到点才扫
   - 存储 7：lastScannedBar / 冷却清理 / 纸面记录（字段齐全 + 顺序）/
-    快照 / exchangeInfo TTL / 损坏数据不抛
-  - **待评队列 6**（`rule_r_queue_test.dart`，防「冷启动截断丢候选」回归）：
-    ① 排在预算之外的真事件后续 tick 被评估并推送（核心回归用例）
-    ② 整根本评完不推进 lastScannedBar
-    ③ 进程重启（新 scanner 实例）继续同一队列
+    快照（含 capturedAtUtc）/ exchangeInfo TTL / 损坏数据不抛
+  - **两阶段队列 6**（`rule_r_queue_test.dart`，防「漏合约 / 截断丢候选」回归）：
+    ① **522 个合约 + 1 个排在最后的真事件 → 6 个 tick 跑完，522 个全检查、
+    真事件被推出**（核心回归用例）
+    ② 整根没检查完不推进 lastScannedBar
+    ③ 进程重启（新 scanner 实例）继续同一队列、每个合约只请求一次
     ④ 跨新根放弃旧队列并打日志
-    ⑤ 单候选失败重排队、3 次后才计 failed
-    ⑥ 60 个候选 / 17 每 tick → 4 个 tick 内全部评完，每个恰好拉一次 klines
+    ⑤ 第一道失败留在队列重试、3 次后才计 symbolsFailed
+    ⑥ 60 个都命中 → 候选跨 tick 逐个完整评估，每个恰好拉一次 182 根
 - `flutter test`（全量）：315 passed / 11 failed。11 个失败**在 HEAD 上同样失败**
   （用 `git stash -u` 把本次改动全部撤掉后逐个文件复现），逐项原因如下 ——
   其中 6 个是环境/网络导致（本机不通币安、单测环境无插件实现），

@@ -248,4 +248,68 @@ void main() {
       expect(d.targetPrice, greaterThan(0));
     });
   });
+
+  group('closedMove（第一道：只用已收盘那根的收盘价）', () {
+    const detector = RuleRDetector();
+
+    test('返回事件根 / 上一根收盘 - 1（与 evaluate 的 move 一致）', () {
+      final bars = barSeries(tailBarOpenUtc: tailOpen);
+      final move = detector.closedMove(
+        bars: bars,
+        barOpenUtc: tailOpen,
+        nowUtc: now,
+      );
+      expect(move, closeTo(121.9 / 108 - 1, 1e-12));
+    });
+
+    test('未收盘根不参与（哪怕它涨到 200）', () {
+      final bars = barSeries(
+        tailBarOpenUtc: tailOpen,
+        prevClose: 100,
+        eventClose: 101,
+        anchorClose: 100,
+      )
+        ..add(formingBar(tailBarOpenUtc: tailOpen, close: 200));
+      final move = detector.closedMove(
+        bars: bars,
+        barOpenUtc: tailOpen,
+        nowUtc: now,
+      );
+      expect(move, closeTo(0.01, 1e-12));
+    });
+
+    test('数据不足 / 找不到事件根 → null（调用方必须当「不确定」而非「不通过」）', () {
+      expect(
+        detector.closedMove(bars: const [], barOpenUtc: tailOpen, nowUtc: now),
+        isNull,
+      );
+      // 只有一根已收盘
+      final single = barSeries(tailBarOpenUtc: tailOpen, closedCount: 1);
+      expect(
+        detector.closedMove(bars: single, barOpenUtc: tailOpen, nowUtc: now),
+        isNull,
+      );
+      // 事件根不在序列里（barOpenUtc 传了一个未来时刻）
+      expect(
+        detector.closedMove(
+          bars: barSeries(tailBarOpenUtc: tailOpen),
+          barOpenUtc: tailOpen.add(const Duration(hours: 4)),
+          nowUtc: now,
+        ),
+        isNull,
+      );
+    });
+
+    test('事件根是最新一根、序列里没有未收盘根时也能算', () {
+      // 恰好在新根刚开、还没出现未收盘根的时刻：bars = [.., 上一根, 事件根]
+      final bars = barSeries(tailBarOpenUtc: tailOpen);
+      final move = detector.closedMove(
+        bars: bars,
+        barOpenUtc: tailOpen,
+        nowUtc: tailOpen.add(const Duration(hours: 4, seconds: 1)),
+      );
+      expect(move, isNotNull);
+      expect(move! * 100, closeTo(12.87, 0.01));
+    });
+  });
 }

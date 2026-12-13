@@ -1,0 +1,20 @@
+12-13 12:54:49.302 I/flutter ( 1794): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:54:50.048 I/flutter ( 1794): [RuleR] 开始评估 bar=2026-12-13T00:00:00.000Z：宇宙 522 个合约（冷却剔除 0 个 → 待检查 522 个），第一道逐合约拉 limit=3 的真实收盘价（weight 1/个），单 tick 预算 105 请求；快照年龄=无s
+12-13 12:54:54.318 I/flutter ( 1794): [RuleR] 本 tick 结束（下一 tick 继续）：RuleRScanOutcome(phase=start, stage=A, bar=2026-12-13 00:00:00.000Z, universe=522, checked=103, candidates=6, evaluated=0, triggered=0, pushed=0, queued=425, pendingRemaining=425, failed=0, symbolsFailed=0, requests=105, snapshotAge=nulls, boundary=false, completed=false, skip=null)
+12-13 12:54:59.302 I/flutter ( 1794): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:54:59.306 I/flutter ( 1794): [RuleR] 继续扫描 bar=2026-12-13T00:00:00.000Z 阶段A：剩余 419 个合约 + 6 个候选（本根已检查 103/522、已评估 0/6）
+12-13 12:55:04.654 I/flutter ( 1794): [RuleR] 请求通知权限失败（后台 isolate 正常现象）: PlatformException(error, Attempt to invoke virtual method 'int android.content.Context.checkPermission(java.lang.String, int, int)' on a null object reference, null, java.lang.NullPointerException: Attempt to invoke virtual method 'int android.content.Context.checkPermission(java.lang.String, int, int)' on a null object reference
+12-13 12:55:04.680 I/flutter ( 1794): [RuleR] ✅ TNSRUSDT 观察提醒已推送 (move=8.91%, vr=40.30, prior20=7.85%, liq=0.02亿)
+12-13 12:55:05.143 I/flutter ( 1794): [RuleR] 本 tick 结束（下一 tick 继续）：RuleRScanOutcome(phase=continue, stage=A, bar=2026-12-13 00:00:00.000Z, universe=522, checked=202, candidates=6, evaluated=6, triggered=1, pushed=1, queued=320, pendingRemaining=320, failed=0, symbolsFailed=0, requests=105, snapshotAge=nulls, boundary=false, completed=false, skip=null)
+12-13 12:55:09.302 I/flutter ( 1794): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:55:09.303 I/flutter ( 1794): [RuleR] 继续扫描 bar=2026-12-13T00:00:00.000Z 阶段A：剩余 320 个合约 + 0 个候选（本根已检查 202/522、已评估 6/6）
+12-13 12:55:14.071 I/flutter ( 1794): [RuleR] 本 tick 结束（下一 tick 继续）：RuleRScanOutcome(phase=continue, stage=A, bar=2026-12-13 00:00:00.000Z, universe=522, checked=307, candidates=6, evaluated=6, triggered=1, pushed=1, queued=215, pendingRemaining=215, failed=0, symbolsFailed=0, requests=105, snapshotAge=nulls, boundary=false, completed=false, skip=null)
+12-13 12:55:14.306 I/flutter ( 1794): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:55:14.308 I/flutter ( 1794): [RuleR] 继续扫描 bar=2026-12-13T00:00:00.000Z 阶段A：剩余 215 个合约 + 0 个候选（本根已检查 307/522、已评估 6/6）
+12-13 12:55:19.141 I/flutter ( 1794): [RuleR] 本 tick 结束（下一 tick 继续）：RuleRScanOutcome(phase=continue, stage=A, bar=2026-12-13 00:00:00.000Z, universe=522, checked=412, candidates=6, evaluated=6, triggered=1, pushed=1, queued=110, pendingRemaining=110, failed=0, symbolsFailed=0, requests=105, snapshotAge=nulls, boundary=false, completed=false, skip=null)
+12-13 12:55:19.301 I/flutter ( 1794): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:55:19.303 I/flutter ( 1794): [RuleR] 继续扫描 bar=2026-12-13T00:00:00.000Z 阶段A：剩余 110 个合约 + 0 个候选（本根已检查 412/522、已评估 6/6）
+12-13 12:55:24.479 I/flutter ( 1794): [RuleR] 本 tick 结束（下一 tick 继续）：RuleRScanOutcome(phase=continue, stage=A, bar=2026-12-13 00:00:00.000Z, universe=522, checked=517, candidates=6, evaluated=6, triggered=1, pushed=1, queued=5, pendingRemaining=5, failed=0, symbolsFailed=0, requests=105, snapshotAge=nulls, boundary=false, completed=false, skip=null)
+12-13 12:55:29.302 I/flutter ( 1794): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:55:29.302 I/flutter ( 1794): [RuleR] 继续扫描 bar=2026-12-13T00:00:00.000Z 阶段A：剩余 5 个合约 + 0 个候选（本根已检查 517/522、已评估 6/6）
+12-13 12:55:29.535 I/flutter ( 1794): [RuleR] 扫描完成 RuleRScanOutcome(phase=continue, stage=done, bar=2026-12-13 00:00:00.000Z, universe=522, checked=522, candidates=6, evaluated=6, triggered=1, pushed=1, queued=0, pendingRemaining=0, failed=0, symbolsFailed=0, requests=5, snapshotAge=nulls, boundary=false, completed=true, skip=null)（宇宙 522，第一道 522/522 全部检查完，候选 6 个全部评估完）

@@ -19,6 +19,32 @@ class RuleRDetector {
 
   const RuleRDetector({this.params = const RuleRParams()});
 
+  /// 第一道过滤：用**已收盘那根的收盘价**算事件根的涨幅。
+  ///
+  /// 这就是规则定义里的 `move = close(B) / close(B−1) − 1`，唯一的区别是不做
+  /// 门槛判断（调用方自己比），也不依赖任何实时价 —— 实时价在收盘后可能已经回撤，
+  /// 用它当分子会漏事件（真机 2026-12-13 的假阴性就是这样产生的）。
+  ///
+  /// [bars] 可以包含未收盘的 K 线（会被剔除）。返回 `null` 表示**数据不足、无法判断**：
+  /// 调用方必须把 null 当成「不确定 → 送去完整评估」，**不能**当成「不通过」，
+  /// 否则新上市/历史太短的合约会被静默漏掉。
+  double? closedMove({
+    required List<RuleRBar> bars,
+    required DateTime barOpenUtc,
+    required DateTime nowUtc,
+  }) {
+    final closed = bars.where((b) => b.isClosedAt(nowUtc)).toList();
+    if (closed.length < 2) return null;
+
+    final target = barOpenUtc.toUtc();
+    final i = closed.indexWhere((b) => b.openTimeUtc.isAtSameMomentAs(target));
+    if (i < 1) return null;
+
+    final prevClose = closed[i - 1].close;
+    if (prevClose <= 0) return null;
+    return closed[i].close / prevClose - 1;
+  }
+
   /// 评估一个合约。
   ///
   /// [bars] 可以是已经包含「正在走的那根」的原始 klines 序列——

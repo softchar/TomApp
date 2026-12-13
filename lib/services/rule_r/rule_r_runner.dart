@@ -71,11 +71,8 @@ class RuleRRunner {
 
     _busy = true;
     try {
-      final bar = RuleRTime.lastClosedBarOpen(now);
-      final isCatchUp = _lastScannedBar == null ||
-          _lastScannedBar!.isBefore(bar.subtract(RuleRTime.barDuration));
-      debugPrint('[RuleR] 开始扫描 bar=${bar.toIso8601String()}'
-          '${isCatchUp ? '（补扫）' : ''}');
+      // 「开始 / 继续 / 跳过」的分阶段日志由 scanner 自己打（它知道本 tick 到底在
+      // 第一道还是第二道、是不是补扫），这里不再重复打一行容易误导的「开始扫描」。
       final outcome = await scanner.scanOnce(nowUtc: now);
       if (outcome.completed && outcome.barOpenTimeUtc != null) {
         _lastScannedBar = outcome.barOpenTimeUtc;

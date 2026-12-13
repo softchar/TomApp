@@ -361,11 +361,53 @@ class RuleRSymbolFilter {
   }
 }
 
-/// 待评队列里的一个候选合约。
+/// 待做**第一道过滤**的合约（还没拉过它的已收盘 4h 收盘价）。
+///
+/// [sortHint] 只用来决定检查顺序（先查更可能命中的），**绝不参与过滤**：
+/// 任何用实时价做「进不进评估」的判断都会漏事件（bar 收盘后价格可能已回撤），
+/// 只有「已收盘那根的收盘价」才是规则定义里的 move 分子。
+class RuleRPendingSymbol {
+  final String symbol;
+
+  /// 排序提示（越大越可能命中）：`lastPrice / 24hLow - 1` 等实时量。
+  /// 仅排序，不参与任何过滤。
+  final double sortHint;
+
+  /// 第一道已尝试次数（失败会留在队列里，最多 3 次）。
+  final int attempts;
+
+  const RuleRPendingSymbol({
+    required this.symbol,
+    required this.sortHint,
+    this.attempts = 0,
+  });
+
+  RuleRPendingSymbol withAttempt() => RuleRPendingSymbol(
+        symbol: symbol,
+        sortHint: sortHint,
+        attempts: attempts + 1,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'symbol': symbol,
+        'sortHint': sortHint,
+        'attempts': attempts,
+      };
+
+  factory RuleRPendingSymbol.fromJson(Map<String, dynamic> json) {
+    return RuleRPendingSymbol(
+      symbol: json['symbol'] as String? ?? '',
+      sortHint: (json['sortHint'] as num?)?.toDouble() ?? 0,
+      attempts: (json['attempts'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// 待评队列里的一个候选合约（已通过第一道，待完整评估）。
 class RuleRPendingCandidate {
   final String symbol;
 
-  /// 粗筛估算的 4h 涨幅（排序用，降序评估）。
+  /// 第一道算出的**真实** 4h 涨幅（已收盘收盘价，不是估算），排序用。
   final double estMove;
 
   /// 已尝试评估次数（失败会重排队，最多 3 次）。
@@ -398,83 +440,139 @@ class RuleRPendingCandidate {
   }
 }
 
-/// 单根 4h K 线的**持久化待评队列**。
+/// 单根 4h K 线的**持久化待评队列**（两阶段）。
 ///
-/// 为什么需要它：粗筛只是「必要条件超集」，冷启动（无快照）时会给出几十个候选；
-/// 若按每 tick 的请求预算直接截断，排在预算之外的真正 +8% 事件会被**静默漏掉**。
-/// 所以这里把本根没评完的候选落盘，后续 tick 继续评，直到队列清空
-/// （或这根 bar 被下一根取代，此时放弃并记日志）。
+/// 阶段 A（[pendingSymbols]）：逐合约拉 `klines?interval=4h&limit=3`，
+/// 用**已收盘那根的收盘价**算 `move = close(B)/close(B-1) - 1`，`≥8%` 才进阶段 B。
+/// 这一步不做任何「实时价 vs 某基准」的估算 —— 口径与规则定义完全一致。
 ///
-/// 单轮请求预算不变（ticker 1 + ≤17 条 klines < 20），但整根 bar 的候选
-/// 一定会被全部评估完 —— 代价是同一根 bar 可能跨若干 tick（每 tick 5s）。
+/// 阶段 B（[remaining]）：对候选拉 `klines?limit=182`（weight 2）算量比 / prior20 / liq。
+///
+/// 宇宙有 500+ 个合约，一次算不完：跨 tick 继续，队列清空才推进 `lastScannedBar`，
+/// 所以**不会因为预算截断而漏掉事件**（这是 2026-12-13 真机复现的假阴性修复）。
 class RuleRPendingQueue {
   /// 这根队列属于哪根 4h 根（开盘时间，UTC）。
   final DateTime barOpenTimeUtc;
 
-  /// 还没评的候选（按 estMove 降序）。
+  /// 阶段 A 还没检查的合约（按 sortHint 降序）。
+  final List<RuleRPendingSymbol> pendingSymbols;
+
+  /// 阶段 B 待完整评估的候选（按 estMove 降序）。
   final List<RuleRPendingCandidate> remaining;
 
-  /// 本根累计：候选总数 / 已评估 / 触发 / 已推送 / 失败 / 请求数。
-  final int totalCandidates;
+  /// 本根宇宙大小 / 第一道已完成 / 第一道失败。
+  final int totalSymbols;
+  final int symbolsChecked;
+  final int symbolsFailed;
+
+  /// 本根累计：通过第一道 / 完整评估 / 触发 / 已推送 / 失败 / 请求数。
+  final int candidates;
   final int evaluated;
   final int triggered;
   final int pushed;
   final int failed;
   final int requests;
 
-  /// 本根粗筛是否走了「快照缺失」的宽松路径。
-  final bool usedFallbackPrefilter;
+  /// 上次落盘的 lastPrice 快照采集时刻距上一根收盘的秒数。
+  ///
+  /// **非边界快照（> [boundarySnapshotMaxAgeSeconds]）不算数**：真机 2026-12-13
+  /// 的假阴性就是拿「bar 中间时刻」的快照当基准造成的。现在快照只用于排序，
+  /// 但输出里保留这个标记，避免再次把「补扫落下的快照」当成边界基准。
+  final int? snapshotAgeSeconds;
+
+  /// 边界快照的判定上限：收盘后 60–120s 内采集才算（含首尾）。
+  static const int boundarySnapshotMinAgeSeconds = 60;
+  static const int boundarySnapshotMaxAgeSeconds = 120;
 
   const RuleRPendingQueue({
     required this.barOpenTimeUtc,
-    required this.remaining,
-    required this.totalCandidates,
+    required this.pendingSymbols,
+    this.remaining = const [],
+    required this.totalSymbols,
+    this.symbolsChecked = 0,
+    this.symbolsFailed = 0,
+    this.candidates = 0,
     this.evaluated = 0,
     this.triggered = 0,
     this.pushed = 0,
     this.failed = 0,
     this.requests = 0,
-    this.usedFallbackPrefilter = false,
+    this.snapshotAgeSeconds,
   });
 
-  bool get isEmpty => remaining.isEmpty;
+  /// 全部评完（阶段 A 清空 + 阶段 B 清空）。
+  bool get isEmpty => pendingSymbols.isEmpty && remaining.isEmpty;
+
+  /// 阶段 A 是否已跑完（之后每个 tick 的预算全部给阶段 B）。
+  bool get stageADone => pendingSymbols.isEmpty;
+
+  /// 上次快照是否是「边界快照」（收盘后 60–120s 内采集）。
+  bool get snapshotIsBoundary {
+    final age = snapshotAgeSeconds;
+    if (age == null) return false;
+    return age >= boundarySnapshotMinAgeSeconds &&
+        age <= boundarySnapshotMaxAgeSeconds;
+  }
 
   RuleRPendingQueue copyWith({
+    List<RuleRPendingSymbol>? pendingSymbols,
     List<RuleRPendingCandidate>? remaining,
-    int? totalCandidates,
+    int? totalSymbols,
+    int? symbolsChecked,
+    int? symbolsFailed,
+    int? candidates,
     int? evaluated,
     int? triggered,
     int? pushed,
     int? failed,
     int? requests,
-    bool? usedFallbackPrefilter,
+    int? snapshotAgeSeconds,
   }) {
     return RuleRPendingQueue(
       barOpenTimeUtc: barOpenTimeUtc,
+      pendingSymbols: pendingSymbols ?? this.pendingSymbols,
       remaining: remaining ?? this.remaining,
-      totalCandidates: totalCandidates ?? this.totalCandidates,
+      totalSymbols: totalSymbols ?? this.totalSymbols,
+      symbolsChecked: symbolsChecked ?? this.symbolsChecked,
+      symbolsFailed: symbolsFailed ?? this.symbolsFailed,
+      candidates: candidates ?? this.candidates,
       evaluated: evaluated ?? this.evaluated,
       triggered: triggered ?? this.triggered,
       pushed: pushed ?? this.pushed,
       failed: failed ?? this.failed,
       requests: requests ?? this.requests,
-      usedFallbackPrefilter: usedFallbackPrefilter ?? this.usedFallbackPrefilter,
+      snapshotAgeSeconds: snapshotAgeSeconds ?? this.snapshotAgeSeconds,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'barOpenTimeUtc': barOpenTimeUtc.toUtc().toIso8601String(),
+        'pendingSymbols': pendingSymbols.map((s) => s.toJson()).toList(),
         'remaining': remaining.map((c) => c.toJson()).toList(),
-        'totalCandidates': totalCandidates,
+        'totalSymbols': totalSymbols,
+        'symbolsChecked': symbolsChecked,
+        'symbolsFailed': symbolsFailed,
+        'candidates': candidates,
         'evaluated': evaluated,
         'triggered': triggered,
         'pushed': pushed,
         'failed': failed,
         'requests': requests,
-        'usedFallbackPrefilter': usedFallbackPrefilter,
+        'snapshotAgeSeconds': snapshotAgeSeconds,
       };
 
   factory RuleRPendingQueue.fromJson(Map<String, dynamic> json) {
+    final rawSymbols = json['pendingSymbols'];
+    final pendingSymbols = <RuleRPendingSymbol>[];
+    if (rawSymbols is List) {
+      for (final item in rawSymbols) {
+        if (item is Map) {
+          pendingSymbols.add(
+            RuleRPendingSymbol.fromJson(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
     final rawRemaining = json['remaining'];
     final remaining = <RuleRPendingCandidate>[];
     if (rawRemaining is List) {
@@ -488,15 +586,18 @@ class RuleRPendingQueue {
     }
     return RuleRPendingQueue(
       barOpenTimeUtc: DateTime.parse(json['barOpenTimeUtc'] as String).toUtc(),
+      pendingSymbols: pendingSymbols,
       remaining: remaining,
-      totalCandidates: (json['totalCandidates'] as num?)?.toInt() ?? 0,
+      totalSymbols: (json['totalSymbols'] as num?)?.toInt() ?? 0,
+      symbolsChecked: (json['symbolsChecked'] as num?)?.toInt() ?? 0,
+      symbolsFailed: (json['symbolsFailed'] as num?)?.toInt() ?? 0,
+      candidates: (json['candidates'] as num?)?.toInt() ?? 0,
       evaluated: (json['evaluated'] as num?)?.toInt() ?? 0,
       triggered: (json['triggered'] as num?)?.toInt() ?? 0,
       pushed: (json['pushed'] as num?)?.toInt() ?? 0,
       failed: (json['failed'] as num?)?.toInt() ?? 0,
       requests: (json['requests'] as num?)?.toInt() ?? 0,
-      usedFallbackPrefilter:
-          json['usedFallbackPrefilter'] as bool? ?? false,
+      snapshotAgeSeconds: (json['snapshotAgeSeconds'] as num?)?.toInt(),
     );
   }
 }

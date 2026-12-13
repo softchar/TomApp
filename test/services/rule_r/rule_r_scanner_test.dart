@@ -9,18 +9,37 @@ import 'package:tomapp/services/rule_r/rule_r_store.dart';
 
 import 'rule_r_fixtures.dart';
 
-/// 假数据源：记录调用次数，按 symbol 返回预置 K 线。
+/// 假数据源：记录每次调用（含 limit），按 symbol 返回预置 K 线。
+///
+/// 与真实 fapi 行为一致：`limit=3` 只返回**最后 3 根**（通常是
+/// `[上一根, 事件根, 正在走的根]`），`limit=182` 返回整段历史。
 class FakeRuleRSource implements RuleRDataSource {
   List<RuleRTicker> tickers = [];
   Map<String, RuleRSymbolFilter> filters = {};
   Map<String, List<RuleRBar>> klines = {};
+  List<RuleRBar> defaultKlines = const [];
   Set<String> failKlines = {};
+
+  /// 只在第二道（limit=182）失败，第一道正常 —— 用于验证候选重排队。
+  Set<String> failStageBOnly = {};
   bool failTickers = false;
-  bool failExchangeInfo = false;
 
   int tickerCalls = 0;
   int exchangeInfoCalls = 0;
   final List<String> klineCalls = [];
+  final List<int> klineLimits = [];
+
+  /// 第一道（limit=3）调用过的合约。
+  List<String> get stageACalls => [
+        for (var i = 0; i < klineCalls.length; i++)
+          if (klineLimits[i] == RuleRScanner.stageAKlinesLimit) klineCalls[i],
+      ];
+
+  /// 第二道（limit=182）调用过的候选。
+  List<String> get stageBCalls => [
+        for (var i = 0; i < klineCalls.length; i++)
+          if (klineLimits[i] == RuleRScanner.stageBKlinesLimit) klineCalls[i],
+      ];
 
   @override
   Future<List<RuleRTicker>> fetchTickers24h() async {
@@ -32,15 +51,21 @@ class FakeRuleRSource implements RuleRDataSource {
   @override
   Future<Map<String, RuleRSymbolFilter>> fetchExchangeInfo() async {
     exchangeInfoCalls++;
-    if (failExchangeInfo) throw Exception('exchangeInfo down');
     return filters;
   }
 
   @override
   Future<List<RuleRBar>> fetch4hKlines(String symbol, {int limit = 182}) async {
     klineCalls.add(symbol);
+    klineLimits.add(limit);
     if (failKlines.contains(symbol)) throw Exception('klines down $symbol');
-    return klines[symbol] ?? [];
+    if (limit > RuleRScanner.stageAKlinesLimit &&
+        failStageBOnly.contains(symbol)) {
+      throw Exception('stageB down $symbol');
+    }
+    final full = klines[symbol] ?? defaultKlines;
+    if (full.length <= limit) return List<RuleRBar>.of(full);
+    return full.sublist(full.length - limit);
   }
 }
 
@@ -83,65 +108,87 @@ void main() {
     store = RuleRStore();
   });
 
-  RuleRScanner buildScanner({int maxKlineRequests = 17}) => RuleRScanner(
+  RuleRScanner buildScanner({
+    int maxRequestsPerTick = 105,
+    int stageBReservedRequests = 12,
+  }) =>
+      RuleRScanner(
         dataSource: source,
         store: store,
         notifier: notifier,
-        maxKlineRequests: maxKlineRequests,
+        maxRequestsPerTick: maxRequestsPerTick,
+        stageBReservedRequests: stageBReservedRequests,
         batchSize: 4,
         batchDelay: Duration.zero,
       );
 
-  /// 预置「上一根 4h 根」的快照（粗筛基准）与宇宙。
-  Future<void> seedBaseline({
-    Map<String, double> prices = const {
-      'AAAUSDT': 100,
-      'BBBUSDT': 100,
-      'CCCUSDT': 100,
-    },
+  /// 触发规则 R 的 K 线：move +12.87%、vr 6、prior20 +8%、liq 0.62 亿。
+  List<RuleRBar> triggerSeries() => barSeries(tailBarOpenUtc: barOpen)
+    ..add(formingBar(tailBarOpenUtc: barOpen, close: 122));
+
+  /// 不触发的 K 线：事件根只涨 +1%（第一道就会被挡掉）。
+  List<RuleRBar> flatSeries() => barSeries(
+        tailBarOpenUtc: barOpen,
+        prevClose: 100,
+        eventClose: 101,
+        anchorClose: 100,
+      )..add(formingBar(tailBarOpenUtc: barOpen, close: 101));
+
+  /// 预置宇宙（exchangeInfo）+ 可选快照。
+  Future<void> seedUniverse(
+    List<String> symbols, {
+    Map<String, double>? snapshotPrices,
+    DateTime? snapshotCapturedAt,
   }) async {
-    await store.writeSnapshot(
-      RuleRSnapshot(barOpenTimeUtc: prevBarOpen, prices: prices),
-    );
     await store.writeExchangeInfo(
       RuleRExchangeInfo(
         savedAtUtc: now,
-        filters: {for (final s in prices.keys) s: filter(s)},
+        filters: {for (final s in symbols) s: filter(s)},
       ),
     );
+    if (snapshotPrices != null) {
+      await store.writeSnapshot(RuleRSnapshot(
+        barOpenTimeUtc: prevBarOpen,
+        prices: snapshotPrices,
+        capturedAtUtc: snapshotCapturedAt,
+      ));
+    }
   }
 
-  group('RuleRScanner', () {
-    test('正常扫描：只对粗筛通过的合约拉 klines，触发即推送 + 落纸面记录', () async {
-      await seedBaseline();
+  group('RuleRScanner 两阶段', () {
+    test('正常扫描：第一道用真实收盘价筛，第二道才对候选拉 182 根', () async {
+      await seedUniverse(['AAAUSDT', 'BBBUSDT', 'CCCUSDT']);
       await store.writeCooldown('CCCUSDT', now.subtract(const Duration(hours: 1)));
 
       source.tickers = [
-        // AAA: 相对上一根 +12% → 过粗筛，且 K 线满足规则 R
         const RuleRTicker(
             symbol: 'AAAUSDT', lastPrice: 112, lowPrice: 100, highPrice: 113),
-        // BBB: 相对上一根 +2% → 粗筛就被挡掉（不许浪费请求）
         const RuleRTicker(
             symbol: 'BBBUSDT', lastPrice: 102, lowPrice: 100, highPrice: 103),
-        // CCC: +9% 但 1 小时前刚推过 → 冷却，不许浪费请求
         const RuleRTicker(
             symbol: 'CCCUSDT', lastPrice: 109, lowPrice: 100, highPrice: 110),
       ];
-      final bars = barSeries(tailBarOpenUtc: barOpen)
-        ..add(formingBar(tailBarOpenUtc: barOpen, close: 122));
-      source.klines = {'AAAUSDT': bars, 'BBBUSDT': bars, 'CCCUSDT': bars};
+      source.klines = {
+        'AAAUSDT': triggerSeries(),
+        'BBBUSDT': flatSeries(),
+      };
 
       final outcome = await buildScanner().scanOnce(nowUtc: now);
 
       expect(outcome.completed, isTrue);
-      expect(outcome.candidates, 1,
-          reason: 'CCC 在 24h 冷却里，不进队列；候选 = 入队数');
-      expect(source.klineCalls, ['AAAUSDT'], reason: '只对候选拉 K 线');
+      expect(outcome.symbolsTotal, 2,
+          reason: 'CCC 在 24h 冷却内，建队列时就剔掉（这条排除是可证明安全的）');
+      expect(outcome.symbolsChecked, 2);
+      expect(source.stageACalls.toSet(), {'AAAUSDT', 'BBBUSDT'},
+          reason: '第一道把宇宙里每个合约都过一遍');
+      expect(source.stageACalls, hasLength(2));
+      expect(source.stageBCalls, ['AAAUSDT'],
+          reason: '只有真实 move ≥8% 的候选才拉 182 根');
+      expect(outcome.candidates, 1);
       expect(outcome.evaluated, 1);
       expect(outcome.triggered, 1);
       expect(outcome.pushed, 1);
-      expect(outcome.requests, 2, reason: 'ticker 1 次 + klines 1 次');
-      expect(outcome.usedFallbackPrefilter, isFalse);
+      expect(outcome.requests, 4, reason: 'ticker 1 + 第一道 2 + 第二道 1');
 
       expect(notifier.pushed, hasLength(1));
       final pushed = notifier.pushed.single;
@@ -150,195 +197,282 @@ void main() {
       expect(pushed.stop, closeTo(121.9 * 0.83, 1e-9));
       expect(pushed.target, closeTo(121.9 * 1.11, 1e-9));
 
-      // 纸面记录已落盘
-      final records = await store.readPaperRecords();
-      expect(records, hasLength(1));
-      expect(records.single.symbol, 'AAAUSDT');
-
-      // 冷却已写入，lastScannedBar 已推进
-      final cooldowns = await store.readCooldowns();
-      expect(cooldowns.containsKey('AAAUSDT'), isTrue);
+      expect(await store.readPaperRecords(), hasLength(1));
+      expect((await store.readCooldowns()).containsKey('AAAUSDT'), isTrue);
       expect(await store.readLastScannedBar(), barOpen);
 
-      // 快照已按「本次刚收盘的这根」落盘，供下一根粗筛
+      // 快照已按「本次刚收盘的这根」+ 采集时刻落盘
       final snap = await store.readSnapshot();
       expect(snap!.barOpenTimeUtc, barOpen);
+      expect(snap.capturedAtUtc, now);
       expect(snap.prices['AAAUSDT'], closeTo(112, 1e-9));
     });
 
+    // ── 真机假阴性的复现与回归 ──────────────────────────────
+    test('回归（真机 2026-12-13 假阴性）：快照取自 bar 中间时刻时，真事件仍必须命中',
+        () async {
+      await seedUniverse(
+        ['TNSRUSDT'],
+        // 补扫时（收盘前 1h20m）落下的快照：那时价格已经从 100 涨到 110
+        snapshotPrices: {'TNSRUSDT': 110},
+        // 上一根收盘 04:00Z，快照采集于 02:39Z → 距收盘 −4860s（非边界快照）
+        snapshotCapturedAt: barOpen.subtract(const Duration(seconds: 4860)),
+      );
+      // 扫描时刻故意晚 20 分钟（04:20Z）。事件根本身 +12.87%（108 → 121.9），
+      // 但收盘后价格已回撤到 110.5。
+      final lateNow = barClose.add(const Duration(minutes: 20));
+      source.tickers = [
+        const RuleRTicker(
+            symbol: 'TNSRUSDT', lastPrice: 110.5, lowPrice: 100, highPrice: 123),
+      ];
+      // 事件根 K 线：上一根收盘 108、事件根收盘 121.9（+12.87%）
+      source.klines = {'TNSRUSDT': triggerSeries()};
+
+      // 旧逻辑的估算值：live / 中间时刻快照 − 1 = 110.5/110 − 1 ≈ +0.45%
+      // < 6% 的粗筛门槛 → 旧实现会把这条真事件过滤掉（这就是那个假阴性）。
+      const oldEstimate = 110.5 / 110 - 1;
+      expect(oldEstimate * 100, lessThan(6.0),
+          reason: '证明确实复现了旧路径会漏掉的条件');
+
+      final outcome = await buildScanner().scanOnce(nowUtc: lateNow);
+
+      expect(outcome.snapshotAgeSeconds, lessThan(0),
+          reason: '快照采于收盘前 → 负数，明确不是边界快照');
+      expect(outcome.snapshotIsBoundary, isFalse);
+      expect(outcome.symbolsChecked, 1);
+      expect(outcome.candidates, 1, reason: '第一道用真实收盘价算，12.87% ≥ 8%');
+      expect(outcome.pushed, 1, reason: '旧逻辑漏掉的事件，新逻辑必须推送');
+      expect(notifier.pushed.single.symbol, 'TNSRUSDT');
+      expect(notifier.pushed.single.movePct, closeTo(12.87, 0.01));
+    });
+
+    test('边界快照（收盘后 90s 采集）会被标记出来', () async {
+      await seedUniverse(
+        ['AAAUSDT'],
+        snapshotPrices: {'AAAUSDT': 108},
+        snapshotCapturedAt: barOpen.add(const Duration(seconds: 90)),
+      );
+      source.tickers = [
+        const RuleRTicker(
+            symbol: 'AAAUSDT', lastPrice: 112, lowPrice: 100, highPrice: 113),
+      ];
+      source.klines = {'AAAUSDT': triggerSeries()};
+
+      final outcome = await buildScanner().scanOnce(nowUtc: now);
+
+      expect(outcome.snapshotAgeSeconds, 90);
+      expect(outcome.snapshotIsBoundary, isTrue);
+      expect(outcome.pushed, 1);
+    });
+
+    test('排序提示低（无 ticker / 无快照）的合约照样会被检查，不会被排除', () async {
+      await seedUniverse(['AAAUSDT', 'ZZZUSDT']);
+      // 只给 ZZZ 一个 ticker，AAA 没有 → AAA 的 sortHint = 0（排在最后）
+      source.tickers = [
+        const RuleRTicker(
+            symbol: 'ZZZUSDT', lastPrice: 101, lowPrice: 100, highPrice: 102),
+      ];
+      source.klines = {
+        'AAAUSDT': triggerSeries(),
+        'ZZZUSDT': flatSeries(),
+      };
+
+      final outcome = await buildScanner().scanOnce(nowUtc: now);
+
+      expect(outcome.symbolsChecked, 2, reason: '没有排序提示也照样检查');
+      expect(source.stageACalls.toSet(), {'AAAUSDT', 'ZZZUSDT'});
+      expect(notifier.pushed.single.symbol, 'AAAUSDT',
+          reason: '排序靠后不影响结果');
+    });
+
+    test('第一道只用已收盘那根：未收盘根（价格翻倍）不能参与', () async {
+      await seedUniverse(['AAAUSDT']);
+      source.tickers = [
+        const RuleRTicker(
+            symbol: 'AAAUSDT', lastPrice: 200, lowPrice: 100, highPrice: 200),
+      ];
+      // 已收盘序列 move 只有 +1%；未收盘根涨到 200（若被算进来会误判成 +85%）
+      source.klines = {
+        'AAAUSDT': barSeries(
+          tailBarOpenUtc: barOpen,
+          prevClose: 100,
+          eventClose: 101,
+          anchorClose: 100,
+        )
+          ..add(formingBar(tailBarOpenUtc: barOpen, close: 200)),
+      };
+
+      final outcome = await buildScanner().scanOnce(nowUtc: now);
+
+      expect(outcome.symbolsChecked, 1);
+      expect(outcome.candidates, 0, reason: '未收盘根不参与 move');
+      expect(source.stageBCalls, isEmpty);
+      expect(notifier.pushed, isEmpty);
+    });
+
     test('同一根只扫一次：第二次调用直接跳过，不发请求', () async {
-      await seedBaseline();
+      await seedUniverse(['BBBUSDT']);
       source.tickers = [
         const RuleRTicker(
             symbol: 'BBBUSDT', lastPrice: 101, lowPrice: 100, highPrice: 102),
       ];
+      source.klines = {'BBBUSDT': flatSeries()};
 
       final scanner = buildScanner();
       final first = await scanner.scanOnce(nowUtc: now);
       expect(first.completed, isTrue);
 
-      final callsAfterFirst = source.tickerCalls + source.exchangeInfoCalls;
+      final callsAfterFirst =
+          source.tickerCalls + source.exchangeInfoCalls + source.klineCalls.length;
       final second = await scanner.scanOnce(nowUtc: now);
       expect(second.completed, isFalse);
       expect(second.skipReason, '该 4h 根已扫描过');
-      expect(source.tickerCalls + source.exchangeInfoCalls, callsAfterFirst);
+      expect(
+        source.tickerCalls + source.exchangeInfoCalls + source.klineCalls.length,
+        callsAfterFirst,
+      );
     });
 
-    test('请求预算：单 tick 不超过 maxKlineRequests 次 klines，其余进队列（不丢）', () async {
-      final prices = <String, double>{};
-      for (var i = 0; i < 30; i++) {
-        prices['S${i}USDT'] = 100;
-      }
-      await seedBaseline(prices: prices);
-      source.tickers = prices.keys
-          .map((s) => RuleRTicker(
-              symbol: s, lastPrice: 112, lowPrice: 100, highPrice: 113))
-          .toList();
-      final bars = barSeries(tailBarOpenUtc: barOpen)
-        ..add(formingBar(tailBarOpenUtc: barOpen, close: 122));
-      source.klines = {for (final s in prices.keys) s: bars};
+    test('请求预算：单 tick 不超过 maxRequestsPerTick，剩下的跨 tick 做完', () async {
+      final symbols = [for (var i = 0; i < 30; i++) 'S${i}USDT'];
+      await seedUniverse(symbols);
+      source.tickers = [
+        for (final s in symbols)
+          RuleRTicker(symbol: s, lastPrice: 112, lowPrice: 100, highPrice: 113),
+      ];
+      source.klines = {for (final s in symbols) s: flatSeries()};
 
-      final scanner = buildScanner(maxKlineRequests: 4);
+      final scanner = buildScanner(
+        maxRequestsPerTick: 20,
+        stageBReservedRequests: 4,
+      );
       final first = await scanner.scanOnce(nowUtc: now);
 
-      expect(first.candidates, 30);
-      expect(source.klineCalls, hasLength(4), reason: '单个 tick 最多评 4 个');
-      expect(first.evaluated, 4);
-      expect(first.pendingRemaining, 26, reason: '剩下的 26 个进了待评队列');
-      expect(first.queued, 26);
+      expect(first.requests, lessThanOrEqualTo(20));
+      expect(first.symbolsChecked, 19,
+          reason: 'ticker 1 + 第一道 19 = 20 请求（预算算的是全部请求）');
       expect(first.completed, isFalse);
-      // ticker 1 + klines 4 = 5，仍 < 20
-      expect(first.requests, 5);
-      expect(first.requests, lessThan(20));
       expect(await store.readLastScannedBar(), isNull,
-          reason: '本根没评完就不推进 lastScannedBar');
+          reason: '没检查完就不推进 lastScannedBar');
+      expect(await store.readPendingQueue(), isNotNull);
 
-      // 后续 tick 继续，直到把这 30 个全部评完
       var outcome = first;
       var ticks = 1;
-      while (!outcome.completed && ticks < 10) {
+      while (!outcome.completed && ticks < 20) {
+        outcome = await scanner.scanOnce(nowUtc: now);
+        ticks++;
+        expect(outcome.requests, lessThanOrEqualTo(20),
+            reason: '每个 tick 都不许超预算');
+      }
+
+      expect(outcome.completed, isTrue);
+      expect(outcome.symbolsChecked, 30, reason: '30 个合约全部检查过');
+      expect(outcome.pendingRemaining, 0);
+      expect(source.stageACalls.toSet().length, 30);
+      expect(await store.readLastScannedBar(), barOpen);
+      expect(await store.readPendingQueue(), isNull);
+    });
+
+    test('第一道取数失败：留在队列重试，3 次后才计入 symbolsFailed', () async {
+      await seedUniverse(['AAAUSDT', 'BBBUSDT']);
+      source.tickers = [
+        const RuleRTicker(
+            symbol: 'AAAUSDT', lastPrice: 112, lowPrice: 100, highPrice: 113),
+        const RuleRTicker(
+            symbol: 'BBBUSDT', lastPrice: 112, lowPrice: 100, highPrice: 113),
+      ];
+      source.failKlines = {'AAAUSDT'};
+      source.klines = {'BBBUSDT': triggerSeries()};
+
+      final scanner = buildScanner();
+      var outcome = await scanner.scanOnce(nowUtc: now);
+
+      // 第一次失败：AAA 留在队列里（不静默丢），BBB 已经推出
+      expect(outcome.completed, isFalse);
+      expect(outcome.symbolsFailed, 0);
+      expect(outcome.pushed, 1);
+      expect(notifier.pushed.single.symbol, 'BBBUSDT');
+
+      var ticks = 1;
+      while (!outcome.completed && ticks < 6) {
         outcome = await scanner.scanOnce(nowUtc: now);
         ticks++;
       }
-
-      expect(outcome.completed, isTrue, reason: '队列必须被清空');
-      expect(outcome.evaluated, 30, reason: '30 个候选全部评估过');
-      expect(outcome.pendingRemaining, 0);
-      expect(outcome.failed, 0);
-      expect(source.klineCalls.toSet().length, 30,
-          reason: '每个候选恰好被拉过一次 klines（无重复、无遗漏）');
-      expect(source.klineCalls, hasLength(30));
-      expect(await store.readLastScannedBar(), barOpen);
-      expect(await store.readPendingQueue(), isNull, reason: '队列已清空落盘');
+      expect(outcome.completed, isTrue);
+      expect(outcome.symbolsFailed, 1, reason: '3 次都失败才计 failed');
+      expect(outcome.symbolsChecked, 1, reason: 'BBB 检查成功、AAA 从未成功');
+      final aaaCalls = source.stageACalls.where((s) => s == 'AAAUSDT').length;
+      expect(aaaCalls, RuleRScanner.maxAttempts);
     });
 
-    test('单合约临时失败：不影响其它合约，且失败的那个会重新入队（不丢）', () async {
-      await seedBaseline();
-      source.tickers = [
-        const RuleRTicker(
-            symbol: 'AAAUSDT', lastPrice: 112, lowPrice: 100, highPrice: 113),
-        const RuleRTicker(
-            symbol: 'BBBUSDT', lastPrice: 111, lowPrice: 100, highPrice: 112),
-      ];
-      final bars = barSeries(tailBarOpenUtc: barOpen)
-        ..add(formingBar(tailBarOpenUtc: barOpen, close: 122));
-      source.failKlines = {'AAAUSDT'};
-      source.klines = {'BBBUSDT': bars};
-
-      final outcome = await buildScanner().scanOnce(nowUtc: now);
-
-      expect(outcome.evaluated, 1);
-      expect(outcome.pushed, 1);
-      expect(notifier.pushed.single.symbol, 'BBBUSDT');
-      expect(outcome.failed, 0, reason: '第一次失败不算 failed');
-      expect(outcome.pendingRemaining, 1, reason: 'AAAUSDT 重新入队等下一 tick');
-      expect(outcome.completed, isFalse);
-    });
-
-    test('候选全部失败（网络断）：不推进 lastScannedBar，等下一次补扫', () async {
-      await seedBaseline();
+    test('第二道失败：候选重新入队，3 次后才计入 failed', () async {
+      await seedUniverse(['AAAUSDT']);
       source.tickers = [
         const RuleRTicker(
             symbol: 'AAAUSDT', lastPrice: 112, lowPrice: 100, highPrice: 113),
       ];
-      source.failKlines = {'AAAUSDT'};
+      source.klines = {'AAAUSDT': triggerSeries()};
+      // 第一道（limit=3）正常，第二道（limit=182）一直失败
+      source.failStageBOnly = {'AAAUSDT'};
 
-      final outcome = await buildScanner().scanOnce(nowUtc: now);
-
+      final scanner = buildScanner();
+      var outcome = await scanner.scanOnce(nowUtc: now);
+      expect(outcome.candidates, 1);
+      expect(outcome.failed, 0, reason: '第一次失败会重新入队');
       expect(outcome.completed, isFalse);
+
+      var ticks = 1;
+      while (!outcome.completed && ticks < 6) {
+        outcome = await scanner.scanOnce(nowUtc: now);
+        ticks++;
+      }
+      expect(outcome.completed, isTrue);
+      expect(outcome.failed, 1);
       expect(outcome.evaluated, 0);
-      expect(await store.readLastScannedBar(), isNull, reason: '必须能重试');
+      expect(notifier.pushed, isEmpty);
+      expect(source.stageBCalls.where((s) => s == 'AAAUSDT').length,
+          RuleRScanner.maxAttempts);
     });
 
-    test('ticker 不可用：整体跳过且不推进 lastScannedBar', () async {
-      await seedBaseline();
+    test('ticker 不可用不再是致命错误：照样评估全宇宙，只是排序退化', () async {
+      await seedUniverse(['AAAUSDT', 'BBBUSDT']);
       source.failTickers = true;
+      source.klines = {
+        'AAAUSDT': triggerSeries(),
+        'BBBUSDT': flatSeries(),
+      };
 
       final outcome = await buildScanner().scanOnce(nowUtc: now);
 
-      expect(outcome.completed, isFalse);
-      expect(outcome.skipReason, 'ticker/24hr 不可用');
-      expect(await store.readLastScannedBar(), isNull);
+      expect(outcome.completed, isTrue);
+      expect(outcome.symbolsChecked, 2);
+      expect(outcome.pushed, 1, reason: 'ticker 只用于排序，缺了也要能命中');
+      expect(await store.readLastScannedBar(), barOpen);
     });
 
     test('exchangeInfo 未缓存时只多打 1 次请求（每天一次）', () async {
-      // 不 seed exchangeInfo，只 seed 快照
-      await store.writeSnapshot(
-        RuleRSnapshot(barOpenTimeUtc: prevBarOpen, prices: {'AAAUSDT': 100}),
-      );
       source.filters = {'AAAUSDT': filter('AAAUSDT')};
       source.tickers = [
         const RuleRTicker(
             symbol: 'AAAUSDT', lastPrice: 101, lowPrice: 100, highPrice: 102),
       ];
+      source.klines = {'AAAUSDT': flatSeries()};
 
       final outcome = await buildScanner().scanOnce(nowUtc: now);
 
       expect(source.exchangeInfoCalls, 1);
-      expect(outcome.requests, 2, reason: 'exchangeInfo 1 + ticker 1');
+      expect(outcome.requests, 3,
+          reason: 'exchangeInfo 1 + ticker 1 + 第一道 1');
       expect(outcome.completed, isTrue);
     });
 
-    test('快照缺失（冷启动）：退化为 24h 低点宽松超集，不漏但候选更多', () async {
-      // 只 seed exchangeInfo，不 seed 快照
-      await store.writeExchangeInfo(
-        RuleRExchangeInfo(
-          savedAtUtc: now,
-          filters: {
-            'AAAUSDT': filter('AAAUSDT'),
-            'BBBUSDT': filter('BBBUSDT'),
-          },
-        ),
-      );
-      source.tickers = [
-        // 24h 振幅 15%，当前价高于低点 10% → 宽松必要条件成立
-        const RuleRTicker(
-            symbol: 'AAAUSDT', lastPrice: 110, lowPrice: 100, highPrice: 115),
-        // 24h 振幅只有 3% → 不可能 4h 涨 8%，被必要条件挡掉
-        const RuleRTicker(
-            symbol: 'BBBUSDT', lastPrice: 101, lowPrice: 100, highPrice: 103),
-      ];
-      final bars = barSeries(tailBarOpenUtc: barOpen)
-        ..add(formingBar(tailBarOpenUtc: barOpen, close: 122));
-      source.klines = {'AAAUSDT': bars};
-
-      final outcome = await buildScanner().scanOnce(nowUtc: now);
-
-      expect(outcome.usedFallbackPrefilter, isTrue);
-      expect(outcome.candidates, 1);
-      expect(source.klineCalls, ['AAAUSDT']);
-      expect(outcome.pushed, 1);
-    });
-
     test('推送失败：不写冷却、不落纸面记录（下次还能再试）', () async {
-      await seedBaseline();
+      await seedUniverse(['AAAUSDT']);
       source.tickers = [
         const RuleRTicker(
             symbol: 'AAAUSDT', lastPrice: 112, lowPrice: 100, highPrice: 113),
       ];
-      final bars = barSeries(tailBarOpenUtc: barOpen)
-        ..add(formingBar(tailBarOpenUtc: barOpen, close: 122));
-      source.klines = {'AAAUSDT': bars};
+      source.klines = {'AAAUSDT': triggerSeries()};
       notifier.fail = true;
 
       final outcome = await buildScanner().scanOnce(nowUtc: now);
@@ -349,40 +483,65 @@ void main() {
       expect((await store.readCooldowns()).containsKey('AAAUSDT'), isFalse);
     });
 
-    test('非宇宙合约（如非 USDT 永续）不参与', () async {
-      await seedBaseline();
+    test('非宇宙合约（不在 exchangeInfo 里）不参与，不发 klines 请求', () async {
+      await seedUniverse(['AAAUSDT']);
       source.tickers = [
         const RuleRTicker(
-            symbol: 'BTCUSDT_261225', lastPrice: 500, lowPrice: 100,
+            symbol: 'BTCUSDT_261225',
+            lastPrice: 500,
+            lowPrice: 100,
             highPrice: 600),
       ];
+      source.klines = {'AAAUSDT': flatSeries()};
 
       final outcome = await buildScanner().scanOnce(nowUtc: now);
 
       expect(outcome.candidates, 0);
+      expect(source.stageACalls, ['AAAUSDT'],
+          reason: '只检查宇宙内合约');
+      expect(source.klineCalls, isNot(contains('BTCUSDT_261225')));
+    });
+
+    test('剔除窗口（16:00Z 那根）：不评估、不请求、也不算漏扫', () async {
+      final windowBar = DateTime.utc(2026, 11, 22, 16);
+      final windowNow = windowBar
+          .add(RuleRTime.barDuration)
+          .add(const Duration(seconds: 90));
+      await seedUniverse(['AAAUSDT']);
+      source.tickers = [
+        const RuleRTicker(
+            symbol: 'AAAUSDT', lastPrice: 112, lowPrice: 100, highPrice: 113),
+      ];
+      source.klines = {'AAAUSDT': triggerSeries()};
+
+      final outcome = await buildScanner().scanOnce(nowUtc: windowNow);
+
+      expect(outcome.completed, isTrue);
+      expect(outcome.phase, 'skip-window');
       expect(source.klineCalls, isEmpty);
+      expect(source.tickerCalls, 0);
+      expect(notifier.pushed, isEmpty);
+      expect(await store.readLastScannedBar(), windowBar);
     });
 
     test('Runner.tick：不到收盘后 90s 不扫；到点扫一次；同一根不重复扫', () async {
-      await seedBaseline();
+      await seedUniverse(['BBBUSDT']);
       source.tickers = [
         const RuleRTicker(
             symbol: 'BBBUSDT', lastPrice: 101, lowPrice: 100, highPrice: 102),
       ];
+      source.klines = {'BBBUSDT': flatSeries()};
 
       final runner = RuleRRunner(store: store, scanner: buildScanner());
 
-      // 收盘后 5s：不扫
       expect(await runner.tick(barClose.add(const Duration(seconds: 5))), isNull);
       expect(source.tickerCalls, 0);
 
-      // 收盘后 90s：扫
       final first = await runner.tick(now);
       expect(first, isNotNull);
       expect(first!.completed, isTrue);
       expect(source.tickerCalls, 1);
 
-      // 30 分钟后同一根：不再扫（内存缓存 + 持久化双保险）
       expect(
         await runner.tick(barClose.add(const Duration(minutes: 30))),
         isNull,

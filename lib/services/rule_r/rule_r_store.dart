@@ -23,8 +23,12 @@ class RuleRStore {
   static const String keySnapshot = 'rule_r_snapshot_v1';
   static const String keyExchangeInfo = 'rule_r_exchange_info_v1';
 
-  /// 待评队列（本根 4h 还没评完的候选，跨 tick 继续）。
-  static const String keyPendingQueue = 'rule_r_pending_queue_v1';
+  /// 待评队列（本根 4h 还没评完的合约/候选，跨 tick 继续）。
+  ///
+  /// v2 起是**两阶段**结构（`pendingSymbols` 做第一道、`remaining` 做完整评估），
+  /// 与 v1（只有 `remaining`，基于 live 价的粗筛结果）不兼容，故换 key，
+  /// 旧数据被 `readPendingQueue` 直接忽略（等价于「本根重扫一次」）。
+  static const String keyPendingQueue = 'rule_r_pending_queue_v2';
 
   /// 纸面记录上限（避免 shared_preferences 无界增长）。
   static const int maxPaperRecords = 1000;
@@ -278,14 +282,29 @@ class RuleRSnapshot {
   final DateTime barOpenTimeUtc;
   final Map<String, double> prices;
 
+  /// 采集时刻（UTC）。没有它就无法判断这份快照是不是「边界快照」——
+  /// 真机 2026-12-13 的假阴性正是不看采集时刻、把补扫时落下的 bar 中间价
+  /// 当成了上一根收盘价。老数据没有这个字段，读出来是 null（按非边界处理）。
+  final DateTime? capturedAtUtc;
+
   const RuleRSnapshot({
     required this.barOpenTimeUtc,
     required this.prices,
+    this.capturedAtUtc,
   });
+
+  /// 采集时刻距 [prevBarCloseUtc] 的秒数（null = 没有采集时刻信息）。
+  int? ageSecondsSince(DateTime prevBarCloseUtc) {
+    final at = capturedAtUtc;
+    if (at == null) return null;
+    return at.toUtc().difference(prevBarCloseUtc.toUtc()).inSeconds;
+  }
 
   Map<String, dynamic> toJson() => {
         'barOpenTimeUtc': barOpenTimeUtc.toUtc().toIso8601String(),
         'prices': prices,
+        if (capturedAtUtc != null)
+          'capturedAtUtc': capturedAtUtc!.toUtc().toIso8601String(),
       };
 
   factory RuleRSnapshot.fromJson(Map<String, dynamic> json) {
@@ -297,10 +316,14 @@ class RuleRSnapshot {
         if (k is String && d != null) prices[k] = d;
       });
     }
+    final rawCaptured = json['capturedAtUtc'];
     return RuleRSnapshot(
       barOpenTimeUtc:
           DateTime.parse(json['barOpenTimeUtc'] as String).toUtc(),
       prices: prices,
+      capturedAtUtc: rawCaptured is String
+          ? DateTime.parse(rawCaptured).toUtc()
+          : null,
     );
   }
 }
