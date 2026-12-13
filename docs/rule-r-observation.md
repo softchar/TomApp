@@ -136,11 +136,27 @@ PIEVERSE 事件根 open 2026-11-22 08:00 UTC → 2026-11-22 16:00）。
     快照缺失退化 / 推送失败不写冷却 / 非宇宙合约排除 / Runner.tick 到点才扫
   - 存储 7：lastScannedBar / 冷却清理 / 纸面记录（字段齐全 + 顺序）/
     快照 / exchangeInfo TTL / 损坏数据不抛
-- `flutter test`（全量）：315 passed / 11 failed，**11 个失败全部与本改动无关且
-  在 HEAD 上同样失败**（`binance_websocket_manager` 3、`pump_alert_service` 2、
-  `test_data_generator` 1、`test_orchestrator` 2、`technical_indicators` 1、
-  `trade_simulator` 1、`widget_test` 1；已用 `git stash` 在 HEAD 上复现）。
-- release APK：`build/app/outputs/flutter-apk/app-release.apk`（28MB）构建成功。
+- `flutter test`（全量）：315 passed / 11 failed。11 个失败**在 HEAD 上同样失败**
+  （用 `git stash -u` 把本次改动全部撤掉后逐个文件复现），逐项原因如下 ——
+  其中 6 个是环境/网络导致（本机不通币安、单测环境无插件实现），
+  5 个是既有代码/断言的**真实不一致**（不是环境导致，但都不在本改动的代码路径上）：
+
+  | # | 文件 | 用例 | 错误原文 | 归类 |
+  |---|---|---|---|---|
+  | 1 | `test/services/pump_alert_service_test.dart` | `PumpAlertService should start service` | `MissingPluginException(No implementation found for method initialize on channel dexterous.com/flutter/local_notifications)` | 环境（单测无插件实现） |
+  | 2 | 同上 | `PumpAlertService should stop service` | 同上 | 环境 |
+  | 3 | `test/services/binance_websocket_manager_test.dart` | `should connect to binance websocket` | `SocketException: 信号灯超时时间已到 (OS Error, errno = 121), address = fstream.binance.com` | 环境（本机不通币安 WS） |
+  | 4 | 同上 | `should receive ticker data` | 同上 `SocketException ... fstream.binance.com` / `TimeoutException: No ticker received` | 环境 |
+  | 5 | 同上 | `should disconnect properly` | 同上 `SocketException ... fstream.binance.com` + `TimeoutException after 0:00:30` | 环境 |
+  | 6 | `test/services/rebound/trade_simulator_test.dart` | `扣费后 pnl 小于纯 R 倍数` | `Expected: a value greater than <1.49> / Actual: <1.4344>`（成本扣减比例约 0.00328 R） | 真实断言与实现不一致 |
+  | 7 | `test/services/test/test_data_generator_test.dart` | `steadyDecline 模式 所有 close 严格递减` | `Expected: <94.96> / Actual: <95.17>`（第 2 根 close 反而升高） | 真实逻辑：`_generateSteadyDecline` = 漂移 −1.5% + 高斯噪声 2%，单根可以上翘；测试假设「严格递减」与随机模型不符 |
+  | 8 | `test/services/test/test_orchestrator_test.dart` | `steadyDecline 模式 close 严格递减` | 同上（95.17 vs 94.96） | 同上根因 |
+  | 9 | 同上 | `changeMode 切换到 steadyDecline 后 window 持续下跌` | 同上 | 同上根因 |
+  | 10 | `test/technical_indicators_test.dart` | `ATR Wilders 平滑：第 15 根 TR=4 后 ATR = 30/14` | `Expected: within <1e-9> of <2.142857142857143> / Actual: <2.13265306122449>`（差 0.0102 = 实现算出的 TR 是 3.857 而不是测试假设的 4） | 真实断言与实现口径不一致 |
+  | 11 | `test/widget_test.dart` | `Counter increments smoke test` | Flutter 模板测试：`expect(find.text('0'), findsOneWidget)` 等，对真实 App UI 不成立 | 过期的模板测试（未随 App 改造删除） |
+
+- release APK：`build/app/outputs/flutter-apk/app-release.apk`（28,935,379 字节，含
+  `arm64-v8a` / `armeabi-v7a` / `x86_64` 的 `libapp.so`）构建成功。
   构建方式（本机 `gradlew` 缺 `gradle-wrapper.jar`，直接跑会 ClassNotFound）：
   ```bash
   cd android
@@ -151,25 +167,39 @@ PIEVERSE 事件根 open 2026-11-22 08:00 UTC → 2026-11-22 16:00）。
 
 ## 8. 未验证 / 风险（照实说）
 
-1. **设备侧完全未验证**：本次开发期间 `adb devices` 一直没有设备。
-   因此「手机能不能访问 fapi」「真实 4h 事件能不能推到手机」「样例通知长什么样」
-   三件事都没有证据。
-   本机（开发机）实测：`curl https://fapi.binance.com/fapi/v1/ping` 直连
-   **12s 超时、HTTP 000**；本机也没有在跑的代理端口，所以开发机确定不通。
-   手机是唯一能验证的地方，需要插上手机后补测。
-2. **真实网络请求数未测**：第 3 节的请求数是单测试数据源计数 + 结构上限，
+### 8.1 设备侧三项未验证（**未完成 ≠ 通过**）
+
+本次开发期间 `adb devices` 一直是空列表，所以下面三件事**没有任何证据**：
+
+| 未验证项 | 为什么重要 | 我实测了什么 | 结果原文 |
+|---|---|---|---|
+| ① 手机能否访问 `fapi.binance.com` | 这里是唯一能验证 fapi 可达性的地方；不通就整条链路失效 | 开发机上 `curl -s -m 12 --noproxy '*' -o /dev/null -w "%{http_code} %{time_total}" https://fapi.binance.com/fapi/v1/ping`；再试本地代理 `-x http://127.0.0.1:10836`；再查监听端口 `netstat -ano \| grep LISTENING \| grep -E ':(1080\|1081\|10836\|7890\|7891\|10808\|10809\|2080)'` | 直连：`direct fapi: 000 in 12.003612s`（12 秒超时，HTTP 000，TLS 完全没建起来）；走代理：`proxied fapi: 000 in 0.002101s`（端口没在监听）；`netstat` 过滤结果为空 ⇒ 本机没有任何可用的本地代理端口。**开发机确定不通，手机侧未知。** |
+| ② 真实 4h 事件能否推到手机 | 调度 + 粗筛 + 判定的端到端链路从未在真实行情上跑过 | 需要手机在线：`adb install -r app-release.apk` → `adb shell monkey -p com.example.tomapp 1` → `adb logcat \| grep RuleR`，等到某个 4h 收盘后 90 秒看扫描日志与通知 | `adb devices` 输出：`List of devices attached`（空，10:03:53 / 10:04:14 / 10:04:34 三次 + 全程多次）；`adb reconnect offline` 无效果；协调者侧确认 Windows PnP 里没有任何 Android/ADB 设备枚举，`adb mdns services` 也为空 ⇒ 原因在接线/授权，不在代码 |
+| ③ 样例通知的实际外观/声音/点击跳转 | 文案、位数格式、渠道（`rebound_high`）是否真的响、点击是否跳 K 线 | 需要手机在线：debug 包进「我的 → 测试功能 → 规则 R 样例通知（debug）」点一下（PIEVERSE 2026-11-22 08:00 UTC 那组真实数字），截图 + 点通知验证跳转 | 未执行（同上，无设备） |
+
+**如果手机也连不上 fapi：不要换数据源糊过去**。需要停下来重新决定（例如 App 内走用户手机的代理配置，或换数据源但重新做一轮验证）。
+
+### 8.2 其他未验证 / 风险
+
+1. **真实网络请求数未测**：第 3 节的请求数是单测试数据源计数 + 结构上限，
    不是 fapi 实际打点。
-3. **粗筛在候选过多时会截断**：默认 `maxKlineRequests = 17`，
+2. **粗筛在候选过多时会截断**：默认 `maxKlineRequests = 17`，
    候选超过 17 时按估算涨幅降序丢弃并打日志（`skippedByBudget`）。
    快照路径下候选通常是个位数，但快照缺失的补扫 + 极端行情可能触发截断。
-4. **liq 用 4h `quoteAssetVolume` 汇总**：与「日线成交额均值」在数学上等价，
+3. **liq 用 4h `quoteAssetVolume` 汇总**：与「日线成交额均值」在数学上等价，
    但没有用真实数据逐币对过；若某合约 4h K 线缺失较多，30 天窗口会短于 30 天
    （实现按实际天数求均值，不按 30 除）。
-5. **跨多根补扫只补最近一根**：进程死超过一根 4h 后重启，只补扫最近一根
+4. **跨多根补扫只补最近一根**：进程死超过一根 4h 后重启，只补扫最近一根
    已收盘 K 线，中间漏掉的根不会回放（按任务要求「补扫一次」）。
-6. 通知点击在后台 isolate 注册的实例里无法导航（无 navigator），
+5. 通知点击在后台 isolate 注册的实例里无法导航（无 navigator），
    因此 UI isolate 也初始化了一次通知服务（沿用项目里既有的多实例写法）；
    后台推的通知被点击时，导航依赖 UI isolate 的回调是否已注册。
+6. **PR 未创建**：分支 `softchar/rule-r-obs-alert` 已推送，但这台机器没有 `gh` CLI、
+   没有任何 GitHub token（`git credential fill` 会弹 GUI 且无已存凭证）、
+   浏览器 profile 也没登录 GitHub，所以 PR 需要人来点：
+   https://github.com/softchar/TomApp/pull/new/softchar/rule-r-obs-alert
+   （描述可直接用仓库根的 `PR_BODY.md`）。
+
 
 ## 9. 文件清单
 
