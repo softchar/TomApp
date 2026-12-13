@@ -134,7 +134,8 @@ void main() {
       final outcome = await buildScanner().scanOnce(nowUtc: now);
 
       expect(outcome.completed, isTrue);
-      expect(outcome.candidates, 2, reason: 'AAA + CCC 通过粗筛');
+      expect(outcome.candidates, 1,
+          reason: 'CCC 在 24h 冷却里，不进队列；候选 = 入队数');
       expect(source.klineCalls, ['AAAUSDT'], reason: '只对候选拉 K 线');
       expect(outcome.evaluated, 1);
       expect(outcome.triggered, 1);
@@ -183,7 +184,7 @@ void main() {
       expect(source.tickerCalls + source.exchangeInfoCalls, callsAfterFirst);
     });
 
-    test('请求预算：候选再多也只用 maxKlineRequests 次 klines，总请求 < 20', () async {
+    test('请求预算：单 tick 不超过 maxKlineRequests 次 klines，其余进队列（不丢）', () async {
       final prices = <String, double>{};
       for (var i = 0; i < 30; i++) {
         prices['S${i}USDT'] = 100;
@@ -198,17 +199,40 @@ void main() {
       source.klines = {for (final s in prices.keys) s: bars};
 
       final scanner = buildScanner(maxKlineRequests: 4);
-      final outcome = await scanner.scanOnce(nowUtc: now);
+      final first = await scanner.scanOnce(nowUtc: now);
 
-      expect(outcome.candidates, 30);
-      expect(source.klineCalls, hasLength(4));
-      expect(outcome.skippedByBudget, 26);
-      // ticker 1 + klines 4 = 5
-      expect(outcome.requests, 5);
-      expect(outcome.requests, lessThan(20));
+      expect(first.candidates, 30);
+      expect(source.klineCalls, hasLength(4), reason: '单个 tick 最多评 4 个');
+      expect(first.evaluated, 4);
+      expect(first.pendingRemaining, 26, reason: '剩下的 26 个进了待评队列');
+      expect(first.queued, 26);
+      expect(first.completed, isFalse);
+      // ticker 1 + klines 4 = 5，仍 < 20
+      expect(first.requests, 5);
+      expect(first.requests, lessThan(20));
+      expect(await store.readLastScannedBar(), isNull,
+          reason: '本根没评完就不推进 lastScannedBar');
+
+      // 后续 tick 继续，直到把这 30 个全部评完
+      var outcome = first;
+      var ticks = 1;
+      while (!outcome.completed && ticks < 10) {
+        outcome = await scanner.scanOnce(nowUtc: now);
+        ticks++;
+      }
+
+      expect(outcome.completed, isTrue, reason: '队列必须被清空');
+      expect(outcome.evaluated, 30, reason: '30 个候选全部评估过');
+      expect(outcome.pendingRemaining, 0);
+      expect(outcome.failed, 0);
+      expect(source.klineCalls.toSet().length, 30,
+          reason: '每个候选恰好被拉过一次 klines（无重复、无遗漏）');
+      expect(source.klineCalls, hasLength(30));
+      expect(await store.readLastScannedBar(), barOpen);
+      expect(await store.readPendingQueue(), isNull, reason: '队列已清空落盘');
     });
 
-    test('单合约失败不影响其它合约（跳过并继续）', () async {
+    test('单合约临时失败：不影响其它合约，且失败的那个会重新入队（不丢）', () async {
       await seedBaseline();
       source.tickers = [
         const RuleRTicker(
@@ -223,11 +247,12 @@ void main() {
 
       final outcome = await buildScanner().scanOnce(nowUtc: now);
 
-      expect(outcome.failures, 1);
       expect(outcome.evaluated, 1);
       expect(outcome.pushed, 1);
       expect(notifier.pushed.single.symbol, 'BBBUSDT');
-      expect(outcome.completed, isTrue);
+      expect(outcome.failed, 0, reason: '第一次失败不算 failed');
+      expect(outcome.pendingRemaining, 1, reason: 'AAAUSDT 重新入队等下一 tick');
+      expect(outcome.completed, isFalse);
     });
 
     test('候选全部失败（网络断）：不推进 lastScannedBar，等下一次补扫', () async {

@@ -1,0 +1,18 @@
+# 修复后冷启动：58 个候选全部评估完（0 丢弃），并真的推出了一条规则 R 观察提醒
+# 事件：TNSRUSDT，事件根 bar=2026-12-13T00:00:00Z（北京 08:00），move +8.91%，vr 40.30，prior20 +7.85%，liq 0.02 亿
+# 说明：'请求通知权限失败（后台 isolate 正常现象）' 是预期日志，不再阻断推送
+12-13 12:26:56.517 I/flutter (29298): [RuleR] 请求通知权限失败（后台 isolate 正常现象）: PlatformException(permissionRequestInProgress, Another permission request is already in progress, null, null)
+12-13 12:27:01.105 I/flutter (29298): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:27:02.040 I/flutter (29298): [RuleR] 粗筛 58 个（快照缺失，宽松粗筛），冷却剔除 0 个，入队 58 个；本 tick 先评 17 个，其余 41 个入待评队列（后续 tick 继续，不丢）
+12-13 12:27:03.149 I/flutter (29298): [RuleR] 请求通知权限失败（后台 isolate 正常现象）: PlatformException(error, Attempt to invoke virtual method 'int android.content.Context.checkPermission(java.lang.String, int, int)' on a null object reference, null, java.lang.NullPointerException: Attempt to invoke virtual method 'int android.content.Context.checkPermission(java.lang.String, int, int)' on a null object reference
+12-13 12:27:03.171 I/flutter (29298): [RuleR] ✅ TNSRUSDT 观察提醒已推送 (move=8.91%, vr=40.30, prior20=7.85%, liq=0.02亿)
+12-13 12:27:03.859 I/flutter (29298): [RuleR] 本 tick 评完一批：RuleRScanOutcome(phase=start, bar=2026-12-13 00:00:00.000Z, candidates=58, evaluated=17, triggered=1, pushed=1, queued=41, pendingRemaining=41, failed=0, requests=19, fallback=true, completed=false, skip=null) （下一 tick 继续）
+12-13 12:27:06.104 I/flutter (29298): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:27:06.105 I/flutter (29298): [RuleR] 继续扫描 bar=2026-12-13T00:00:00.000Z 剩余 41 个候选（本根已评 17/58）
+12-13 12:27:07.662 I/flutter (29298): [RuleR] 本 tick 评完一批：RuleRScanOutcome(phase=continue, bar=2026-12-13 00:00:00.000Z, candidates=58, evaluated=34, triggered=1, pushed=1, queued=24, pendingRemaining=24, failed=0, requests=17, fallback=true, completed=false, skip=null) （下一 tick 继续）
+12-13 12:27:11.105 I/flutter (29298): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:27:11.105 I/flutter (29298): [RuleR] 继续扫描 bar=2026-12-13T00:00:00.000Z 剩余 24 个候选（本根已评 34/58）
+12-13 12:27:12.684 I/flutter (29298): [RuleR] 本 tick 评完一批：RuleRScanOutcome(phase=continue, bar=2026-12-13 00:00:00.000Z, candidates=58, evaluated=51, triggered=1, pushed=1, queued=7, pendingRemaining=7, failed=0, requests=17, fallback=true, completed=false, skip=null) （下一 tick 继续）
+12-13 12:27:16.105 I/flutter (29298): [RuleR] 开始扫描 bar=2026-12-13T00:00:00.000Z（补扫）
+12-13 12:27:16.105 I/flutter (29298): [RuleR] 继续扫描 bar=2026-12-13T00:00:00.000Z 剩余 7 个候选（本根已评 51/58）
+12-13 12:27:16.732 I/flutter (29298): [RuleR] 扫描完成 RuleRScanOutcome(phase=continue, bar=2026-12-13 00:00:00.000Z, candidates=58, evaluated=58, triggered=1, pushed=1, queued=0, pendingRemaining=0, failed=0, requests=7, fallback=true, completed=true, skip=null) （宇宙 522，冷却中 0，队列已清空）

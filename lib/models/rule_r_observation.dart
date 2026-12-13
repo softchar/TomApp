@@ -360,3 +360,143 @@ class RuleRSymbolFilter {
     );
   }
 }
+
+/// 待评队列里的一个候选合约。
+class RuleRPendingCandidate {
+  final String symbol;
+
+  /// 粗筛估算的 4h 涨幅（排序用，降序评估）。
+  final double estMove;
+
+  /// 已尝试评估次数（失败会重排队，最多 3 次）。
+  final int attempts;
+
+  const RuleRPendingCandidate({
+    required this.symbol,
+    required this.estMove,
+    this.attempts = 0,
+  });
+
+  RuleRPendingCandidate withAttempt() => RuleRPendingCandidate(
+        symbol: symbol,
+        estMove: estMove,
+        attempts: attempts + 1,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'symbol': symbol,
+        'estMove': estMove,
+        'attempts': attempts,
+      };
+
+  factory RuleRPendingCandidate.fromJson(Map<String, dynamic> json) {
+    return RuleRPendingCandidate(
+      symbol: json['symbol'] as String? ?? '',
+      estMove: (json['estMove'] as num?)?.toDouble() ?? 0,
+      attempts: (json['attempts'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// 单根 4h K 线的**持久化待评队列**。
+///
+/// 为什么需要它：粗筛只是「必要条件超集」，冷启动（无快照）时会给出几十个候选；
+/// 若按每 tick 的请求预算直接截断，排在预算之外的真正 +8% 事件会被**静默漏掉**。
+/// 所以这里把本根没评完的候选落盘，后续 tick 继续评，直到队列清空
+/// （或这根 bar 被下一根取代，此时放弃并记日志）。
+///
+/// 单轮请求预算不变（ticker 1 + ≤17 条 klines < 20），但整根 bar 的候选
+/// 一定会被全部评估完 —— 代价是同一根 bar 可能跨若干 tick（每 tick 5s）。
+class RuleRPendingQueue {
+  /// 这根队列属于哪根 4h 根（开盘时间，UTC）。
+  final DateTime barOpenTimeUtc;
+
+  /// 还没评的候选（按 estMove 降序）。
+  final List<RuleRPendingCandidate> remaining;
+
+  /// 本根累计：候选总数 / 已评估 / 触发 / 已推送 / 失败 / 请求数。
+  final int totalCandidates;
+  final int evaluated;
+  final int triggered;
+  final int pushed;
+  final int failed;
+  final int requests;
+
+  /// 本根粗筛是否走了「快照缺失」的宽松路径。
+  final bool usedFallbackPrefilter;
+
+  const RuleRPendingQueue({
+    required this.barOpenTimeUtc,
+    required this.remaining,
+    required this.totalCandidates,
+    this.evaluated = 0,
+    this.triggered = 0,
+    this.pushed = 0,
+    this.failed = 0,
+    this.requests = 0,
+    this.usedFallbackPrefilter = false,
+  });
+
+  bool get isEmpty => remaining.isEmpty;
+
+  RuleRPendingQueue copyWith({
+    List<RuleRPendingCandidate>? remaining,
+    int? totalCandidates,
+    int? evaluated,
+    int? triggered,
+    int? pushed,
+    int? failed,
+    int? requests,
+    bool? usedFallbackPrefilter,
+  }) {
+    return RuleRPendingQueue(
+      barOpenTimeUtc: barOpenTimeUtc,
+      remaining: remaining ?? this.remaining,
+      totalCandidates: totalCandidates ?? this.totalCandidates,
+      evaluated: evaluated ?? this.evaluated,
+      triggered: triggered ?? this.triggered,
+      pushed: pushed ?? this.pushed,
+      failed: failed ?? this.failed,
+      requests: requests ?? this.requests,
+      usedFallbackPrefilter: usedFallbackPrefilter ?? this.usedFallbackPrefilter,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'barOpenTimeUtc': barOpenTimeUtc.toUtc().toIso8601String(),
+        'remaining': remaining.map((c) => c.toJson()).toList(),
+        'totalCandidates': totalCandidates,
+        'evaluated': evaluated,
+        'triggered': triggered,
+        'pushed': pushed,
+        'failed': failed,
+        'requests': requests,
+        'usedFallbackPrefilter': usedFallbackPrefilter,
+      };
+
+  factory RuleRPendingQueue.fromJson(Map<String, dynamic> json) {
+    final rawRemaining = json['remaining'];
+    final remaining = <RuleRPendingCandidate>[];
+    if (rawRemaining is List) {
+      for (final item in rawRemaining) {
+        if (item is Map) {
+          remaining.add(
+            RuleRPendingCandidate.fromJson(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
+    return RuleRPendingQueue(
+      barOpenTimeUtc: DateTime.parse(json['barOpenTimeUtc'] as String).toUtc(),
+      remaining: remaining,
+      totalCandidates: (json['totalCandidates'] as num?)?.toInt() ?? 0,
+      evaluated: (json['evaluated'] as num?)?.toInt() ?? 0,
+      triggered: (json['triggered'] as num?)?.toInt() ?? 0,
+      pushed: (json['pushed'] as num?)?.toInt() ?? 0,
+      failed: (json['failed'] as num?)?.toInt() ?? 0,
+      requests: (json['requests'] as num?)?.toInt() ?? 0,
+      usedFallbackPrefilter:
+          json['usedFallbackPrefilter'] as bool? ?? false,
+    );
+  }
+}

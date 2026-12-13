@@ -32,23 +32,35 @@ class RuleRNotificationService implements RuleRNotifier {
   ///
   /// 点击回调：payload 只允许 `^[A-Z0-9]{5,20}$`（沿用
   /// [ReboundNotificationService] 的白名单校验），通过后跳 K 线。
+  ///
+  /// **后台 isolate 注意**：`flutter_background_service` 的 isolate 里没有 Activity，
+  /// `requestNotificationsPermission()` 会抛
+  /// `PlatformException(Attempt to invoke ... Context.checkPermission ... null object reference)`
+  /// （插件持有的 context 为空）。真机实测就是这条把推送整条打挂的，所以：
+  /// - 权限请求与渠道创建都各自 try/catch（失败只记日志，不影响 show）；
+  /// - `_initialized` 在 show 之前就置 true，别让权限失败挡住推送本身。
   Future<void> initialize() async {
     if (_initialized) return;
 
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     if (android != null) {
-      await android.createNotificationChannel(
-        AndroidNotificationChannel(
-          channelId,
-          channelName,
-          description: channelDesc,
-          importance: Importance.max,
-          playSound: true,
-          enableVibration: true,
-          vibrationPattern: Int64List.fromList([0, 500, 200, 500]),
-        ),
-      );
+      try {
+        await android.createNotificationChannel(
+          AndroidNotificationChannel(
+            channelId,
+            channelName,
+            description: channelDesc,
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+            vibrationPattern: Int64List.fromList([0, 500, 200, 500]),
+          ),
+        );
+      } catch (e) {
+        // 后台 isolate 里 context 可能为空；渠道通常已由 UI isolate 建好
+        debugPrint('[RuleR] 创建通知渠道失败（后台 isolate 正常现象）: $e');
+      }
     }
 
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -70,9 +82,15 @@ class RuleRNotificationService implements RuleRNotifier {
       },
     );
 
-    await android?.requestNotificationsPermission();
-
+    // 从这里开始就可以 show 了，权限请求不再阻塞推送
     _initialized = true;
+
+    try {
+      await android?.requestNotificationsPermission();
+    } catch (e) {
+      // 后台 isolate 没有 Activity，这一步必然失败；权限由 UI isolate 负责请求
+      debugPrint('[RuleR] 请求通知权限失败（后台 isolate 正常现象）: $e');
+    }
   }
 
   @override

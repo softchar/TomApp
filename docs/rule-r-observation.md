@@ -50,6 +50,40 @@
 **请求数上限**：`1 (ticker) + 1 (exchangeInfo, 多数扫描命中缓存为 0)
 + maxKlineRequests (默认 17) ≤ 19 < 20`。
 
+### 3.1 不漏候选：持久化待评队列（冷启动关键路径）
+
+粗筛只是「必要条件超集」，**冷启动（无快照）时宽松路径会给出几十个候选**
+（真机实测 52–55 个）。如果按单 tick 预算直接截断，排在预算之外的真正 +8% 事件
+会被**静默漏掉** —— 这不是理论情形，全新安装的第一次扫描就是这个状态。
+
+因此：本根没评完的候选写进 `rule_r_pending_queue_v1`
+（`{barOpenTimeUtc, remaining:[{symbol, estMove, attempts}], 累计计数}`），
+后续 tick（每 5s）继续评，**直到队列清空才推进 `lastScannedBar`**；
+同一根 bar 的结论累加在队列的计数器里，重启后接着走（不重头扫）。
+
+- 单个候选失败（网络抖动）会**重新入队**，最多 `maxAttempts = 3` 次，
+  仍失败才计入 `failed` 并打日志（不静默）。
+- 跨到新 4h 根时放弃旧队列并打日志（剩余 N 个 + 已评 M 个），不会无限拖。
+- 同一根 bar 跨 tick 继续时重读冷却表，保证同一合约不会在同一根里被推两次。
+
+**权重算术（fapi `/fapi/v1/klines` 的 weight 按 limit 分档）**：
+`limit < 100 → 1`；`100–499 → 2`；`500–999 → 5`；`≥1000 → 10`。
+本实现用 `limit=182` → **weight=2**。
+
+| 项 | 单 tick 消耗 |
+|---|---|
+| `ticker/24hr`（全市场，每根 bar 1 次） | weight 40 + 1 请求 |
+| `klines?limit=182` × 17 | weight 34 + 17 请求 |
+| `exchangeInfo`（每天最多 1 次，多数 tick 为 0） | weight 1 + 1 请求 |
+| **合计** | **weight ≤ 75，请求 ≤ 19** |
+
+fapi 的限频是 **2400 weight/min/IP**：单 tick 75 只占 **3.1%**；
+即使 5s tick 全在评（12 tick/min）也只有 900 weight/min（37.5%），
+而实际只有队列排空前的几秒会发生。请求数上限仍是 19 < 20。
+队列长度**不设上限**：60 个候选 = 4 个 tick（约 20s），100 个 ≈ 6 个 tick（约 30s），
+都在同一根 4h 内评完。
+
+
 单测实测（假数据源计数，`rule_r_scanner_test.dart`）：
 
 | 场景 | 请求数 |
@@ -124,7 +158,7 @@ PIEVERSE 事件根 open 2026-11-22 08:00 UTC → 2026-11-22 16:00）。
 
 - `flutter analyze`：**0 error**（仅剩 2 条与本改动无关的既有
   `integration_test` 缺依赖错误；本改动新增 0 条 issue）。
-- `flutter test test/services/rule_r/`：**56 个用例全绿**
+- `flutter test test/services/rule_r/`：**62 个用例全绿**
   - 判定函数 18：正常触发 / move 不足 / move 边界 8% / vr 不足 / vr 边界 3 倍 /
     prior20 <5% / prior20 ≥20% / prior20 恰好 20% / 大票排除 / 大票边界 4.99 亿 /
     24h 冷却（1h 拒绝 vs 25h 通过）/ 16–24 UTC 剔除（16、20 点）/ 其余档正常触发 /
@@ -136,6 +170,13 @@ PIEVERSE 事件根 open 2026-11-22 08:00 UTC → 2026-11-22 16:00）。
     快照缺失退化 / 推送失败不写冷却 / 非宇宙合约排除 / Runner.tick 到点才扫
   - 存储 7：lastScannedBar / 冷却清理 / 纸面记录（字段齐全 + 顺序）/
     快照 / exchangeInfo TTL / 损坏数据不抛
+  - **待评队列 6**（`rule_r_queue_test.dart`，防「冷启动截断丢候选」回归）：
+    ① 排在预算之外的真事件后续 tick 被评估并推送（核心回归用例）
+    ② 整根本评完不推进 lastScannedBar
+    ③ 进程重启（新 scanner 实例）继续同一队列
+    ④ 跨新根放弃旧队列并打日志
+    ⑤ 单候选失败重排队、3 次后才计 failed
+    ⑥ 60 个候选 / 17 每 tick → 4 个 tick 内全部评完，每个恰好拉一次 klines
 - `flutter test`（全量）：315 passed / 11 failed。11 个失败**在 HEAD 上同样失败**
   （用 `git stash -u` 把本次改动全部撤掉后逐个文件复现），逐项原因如下 ——
   其中 6 个是环境/网络导致（本机不通币安、单测环境无插件实现），

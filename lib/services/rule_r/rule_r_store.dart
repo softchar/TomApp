@@ -23,6 +23,9 @@ class RuleRStore {
   static const String keySnapshot = 'rule_r_snapshot_v1';
   static const String keyExchangeInfo = 'rule_r_exchange_info_v1';
 
+  /// 待评队列（本根 4h 还没评完的候选，跨 tick 继续）。
+  static const String keyPendingQueue = 'rule_r_pending_queue_v1';
+
   /// 纸面记录上限（避免 shared_preferences 无界增长）。
   static const int maxPaperRecords = 1000;
 
@@ -164,6 +167,40 @@ class RuleRStore {
       );
     } catch (e) {
       debugPrint('[RuleR] 写入纸面记录失败: $e');
+    }
+  }
+
+  // ── 待评队列（跨 tick 继续评估，避免冷启动截断丢候选）──────────
+
+  Future<RuleRPendingQueue?> readPendingQueue() async {
+    try {
+      final prefs = await _prefs;
+      final raw = prefs.getString(keyPendingQueue);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = json.decode(raw);
+      if (decoded is! Map) return null;
+      return RuleRPendingQueue.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (e) {
+      debugPrint('[RuleR] 读取待评队列失败: $e');
+      return null;
+    }
+  }
+
+  Future<void> writePendingQueue(RuleRPendingQueue queue) async {
+    try {
+      final prefs = await _prefs;
+      await prefs.setString(keyPendingQueue, json.encode(queue.toJson()));
+    } catch (e) {
+      debugPrint('[RuleR] 写入待评队列失败: $e');
+    }
+  }
+
+  Future<void> clearPendingQueue() async {
+    try {
+      final prefs = await _prefs;
+      await prefs.remove(keyPendingQueue);
+    } catch (e) {
+      debugPrint('[RuleR] 清除待评队列失败: $e');
     }
   }
 
