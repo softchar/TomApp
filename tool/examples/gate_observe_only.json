@@ -1,0 +1,56 @@
+{
+  "title": "示例：只有止损测试失败 → 仅观察提醒（示意数据，非实测）",
+  "_note": "全部数字为构造的演示值，用途是展示闸门在「只有 G4 失败」时的结论路径。不要当作任何策略的实测结果。",
+  "datasetProvenance": "venueArchive",
+  "costApplied": true,
+  "grossMeanR": 0.19,
+  "overall": {
+    "n": 180,
+    "meanR": 0.12,
+    "medianR": 0.05,
+    "winRate": 0.58,
+    "worstR": -0.36,
+    "best5Share": 0.42,
+    "meanWithoutBest5": 0.05
+  },
+  "previousRound": {
+    "n": 180,
+    "meanR": 0.12,
+    "medianR": 0.05,
+    "winRate": 0.58
+  },
+  "grid": [
+    { "params": { "minMovePct": 6, "holdBars": 12 }, "meanR": 0.071, "medianR": 0.021, "n": 402 },
+    { "params": { "minMovePct": 8, "holdBars": 12 }, "meanR": 0.12, "medianR": 0.05, "n": 180 },
+    { "params": { "minMovePct": 10, "holdBars": 12 }, "meanR": 0.083, "medianR": 0.019, "n": 88 },
+    { "params": { "minMovePct": 8, "holdBars": 6 }, "meanR": 0.062, "medianR": 0.014, "n": 180 },
+    { "params": { "minMovePct": 8, "holdBars": 24 }, "meanR": 0.098, "medianR": 0.032, "n": 176 }
+  ],
+  "chosenParams": { "minMovePct": 8, "holdBars": 12 },
+  "survivorshipMean": 0.12,
+  "survivorshipHaircut": 0.8,
+  "inSampleAnchor80": 0.043,
+  "plausibleDelistingLo": 0.02,
+  "plausibleDelistingHi": 0.10,
+  "filters": [
+    { "name": "funding z ≤ +1", "fullDeltaR": -0.0043, "latestYearDeltaR": -0.0031 },
+    { "name": "剔除大票（日额<5亿）", "fullDeltaR": 0.011, "latestYearDeltaR": 0.009 }
+  ],
+  "stopTest": {
+    "bare": { "meanR": 0.12, "medianR": 0.05, "winRate": 0.58, "stoppedShare": 0 },
+    "atr2": { "meanR": 0.041, "medianR": -0.018, "winRate": 0.44, "stoppedShare": 0.55 },
+    "disaster": { "meanR": 0.093, "medianR": 0.031, "winRate": 0.52, "stoppedShare": 0.12 }
+  },
+  "latestYear": { "n": 62, "meanR": 0.09, "medianR": 0.03, "winRate": 0.56 },
+  "latestYearMaxDrawdownPct": 14.2,
+  "latestYearLongestLosingStreak": 6,
+  "inSample": { "n": 108, "meanR": 0.15, "medianR": 0.061, "winRate": 0.6 },
+  "outOfSample": { "n": 72, "meanR": 0.085, "medianR": 0.034, "winRate": 0.55 },
+  "controlMeans": [
+    0.002, -0.011, 0.006, -0.005, 0.009, -0.019, 0.003, 0.013, -0.007, 0.001,
+    -0.014, 0.010, 0.004, -0.002, 0.008, -0.018, 0.011, 0.002, -0.006, 0.005,
+    -0.010, 0.007, 0.001, -0.013, 0.012, 0.005, -0.004, 0.002, 0.009, -0.016
+  ],
+  "variantsTried": 10,
+  "smallestP": 0.002
+}

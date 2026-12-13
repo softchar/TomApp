@@ -126,4 +126,6 @@ lib/screens/ai_settings_screen.dart        设置页（key/模型/上限/测试�
 ## 下一步（按 ROI）
 
 1. 用户填入自己的 key，跑一次真实调用，确认 token 数与延迟与本节估算一致。
-2. 研究副驾流程（CLI，不进 App）：AI 提假设 → 写 Dart 回测 → 过 promotion gate。
+2. 研究副驾流程：用 `docs/promotion-gate.md` 里的可执行闸门（`tool/promotion_gate.dart`）
+   当裁判 —— AI 提假设 → 写 Dart 回测 → 导出 gate-input.json → 只有 SHIPPABLE 才允许
+   把结论写进 App 的信号逻辑。

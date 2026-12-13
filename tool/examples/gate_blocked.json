@@ -1,0 +1,56 @@
+{
+  "title": "示例：期望值没有余量 → 阻断（示意数据，非实测）",
+  "_note": "构造的演示值：均值很小、亏损集中在最好几笔、样本外几乎归零、存活偏差 X* 落在合理退市区间内。用途是展示 BLOCKED 路径与「多道门同时失败」时的报告形状。",
+  "datasetProvenance": "venueArchive",
+  "costApplied": true,
+  "grossMeanR": 0.088,
+  "overall": {
+    "n": 120,
+    "meanR": 0.049,
+    "medianR": 0.004,
+    "winRate": 0.51,
+    "worstR": -0.36,
+    "best5Share": 0.61,
+    "meanWithoutBest5": -0.004
+  },
+  "previousRound": {
+    "n": 120,
+    "meanR": 0.049,
+    "medianR": 0.004,
+    "winRate": 0.51
+  },
+  "grid": [
+    { "params": { "minMovePct": 6, "holdBars": 12 }, "meanR": 0.021, "medianR": -0.004, "n": 268 },
+    { "params": { "minMovePct": 8, "holdBars": 12 }, "meanR": 0.049, "medianR": 0.004, "n": 120 },
+    { "params": { "minMovePct": 10, "holdBars": 12 }, "meanR": 0.033, "medianR": 0.001, "n": 61 },
+    { "params": { "minMovePct": 8, "holdBars": 6 }, "meanR": 0.018, "medianR": -0.002, "n": 120 },
+    { "params": { "minMovePct": 8, "holdBars": 24 }, "meanR": 0.041, "medianR": 0.002, "n": 118 }
+  ],
+  "chosenParams": { "minMovePct": 8, "holdBars": 12 },
+  "survivorshipMean": 0.049,
+  "survivorshipHaircut": 0.8,
+  "inSampleAnchor80": 0.043,
+  "plausibleDelistingLo": 0.02,
+  "plausibleDelistingHi": 0.10,
+  "filters": [
+    { "name": "funding z ≤ +1", "fullDeltaR": -0.0043, "latestYearDeltaR": -0.0031, "required": true },
+    { "name": "剔除大票（日额<5亿）", "fullDeltaR": 0.011, "latestYearDeltaR": 0.009 }
+  ],
+  "stopTest": {
+    "bare": { "meanR": 0.049, "medianR": 0.004, "winRate": 0.51, "stoppedShare": 0 },
+    "atr2": { "meanR": 0.011, "medianR": -0.021, "winRate": 0.39, "stoppedShare": 0.52 },
+    "disaster": { "meanR": 0.034, "medianR": 0.001, "winRate": 0.47, "stoppedShare": 0.11 }
+  },
+  "latestYear": { "n": 41, "meanR": 0.062, "medianR": 0.011, "winRate": 0.54 },
+  "latestYearMaxDrawdownPct": 18.4,
+  "latestYearLongestLosingStreak": 7,
+  "inSample": { "n": 72, "meanR": 0.061, "medianR": 0.009, "winRate": 0.53 },
+  "outOfSample": { "n": 48, "meanR": 0.008, "medianR": -0.001, "winRate": 0.48 },
+  "controlMeans": [
+    0.001, -0.012, 0.006, -0.004, 0.009, -0.021, 0.003, 0.014, -0.008, 0.002,
+    -0.015, 0.011, 0.005, -0.003, 0.007, -0.019, 0.012, 0.001, -0.006, 0.004,
+    -0.011, 0.008, 0.002, -0.014, 0.013, 0.006, -0.005, 0.003, 0.010, -0.017
+  ],
+  "variantsTried": 96,
+  "smallestP": 0.004
+}
