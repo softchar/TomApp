@@ -30,7 +30,8 @@ class KlineSymbolChips extends StatelessWidget {
     if (symbols.isEmpty) return const SizedBox.shrink();
     return Container(
       color: AppColors.background,
-      height: 50,
+      // 56 = 40（标签可点高度）+ 上下各 8 的内边距
+      height: 56,
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
@@ -76,9 +77,11 @@ class KlineSymbolChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
+      // 视觉高度不变，可点高度撑到 40（Android 建议 ≥44，标签行高 50 所限取 40）
       child: Container(
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm, vertical: AppSpacing.sm),
+        height: 40,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
         decoration: BoxDecoration(
           color: isSelected ? AppColors.primary : AppColors.surface,
           borderRadius: BorderRadius.circular(8),

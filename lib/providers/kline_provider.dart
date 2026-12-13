@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:tomapp/models/kline_data.dart';
-import 'package:tomapp/models/macd_data.dart';
 import 'package:tomapp/services/binance_api_service.dart';
 import 'package:tomapp/services/kline_cache_service.dart';
 import 'package:tomapp/services/kline_websocket_service.dart';
@@ -24,8 +23,6 @@ class KlineProvider extends ChangeNotifier {
   bool _isLoading = false;
   bool _isRealtime = false;
   String? _errorMessage;
-  MACDData? _macdData;
-  bool _showMacd = false;
   double? _currentPrice;
   double? _priceChange;
   StreamSubscription? _wsSubscription;
@@ -42,8 +39,6 @@ class KlineProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isRealtime => _isRealtime;
   String? get errorMessage => _errorMessage;
-  MACDData? get macdData => _macdData;
-  bool get showMacd => _showMacd;
   double? get currentPrice => _currentPrice;
   double? get priceChange => _priceChange;
 
@@ -122,7 +117,6 @@ class KlineProvider extends ChangeNotifier {
   void _calculateIndicators() {
     if (_klineData.isEmpty) {
       _klineWithIndicators = [];
-      _macdData = null;
       return;
     }
 
@@ -134,8 +128,9 @@ class KlineProvider extends ChangeNotifier {
     // 计算BOLL指标
     final boll = _indicators.calculateBOLL(_klineData);
 
-    // 计算MACD指标
-    _macdData = _indicators.calculateMACD(_klineData);
+    // 注意：这里**不要**再算 MACD。渲染 MACD 的组件已随死代码一起删除，
+    // 算了也没人用，反倒是每次切周期白跑一遍 500 根的 EMA/DEA 递推。
+    // 以后要显示 MACD 时，在真正需要的地方按需计算（或懒加载）。
 
     // 组合数据与指标
     _klineWithIndicators = List.generate(
@@ -424,12 +419,6 @@ class KlineProvider extends ChangeNotifier {
     // 使用DateFormat获取一年中的第几天
     final dayOfYear = int.parse(DateFormat('D').format(date));
     return (dayOfYear - 1) ~/ 7 + 1;
-  }
-
-  /// 切换MACD显示状态
-  void toggleMacd() {
-    _showMacd = !_showMacd;
-    notifyListeners();
   }
 
   /// 刷新数据

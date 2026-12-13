@@ -896,8 +896,9 @@ class _AiEntryButton extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () => showAiInterpretationSheet(context, signal),
       child: SizedBox(
-        width: 30,
-        height: 30,
+        // 视觉仍是 20px 圆点，但可点区域撑到 40×40（Android 建议 ≥44，行高所限取 40）
+        width: 40,
+        height: 40,
         child: Center(
           child: Container(
             width: 20,

@@ -8,9 +8,30 @@ import 'profile_screen.dart';
 import 'rebound_dashboard_screen.dart';
 import '../services/funding_rate_provider.dart';
 import '../services/funding_rate_settings.dart';
+import '../providers/market_overview_provider.dart';
 import '../services/theme_provider.dart' show AppColors;
 import '../services/contract_sync_settings.dart';
 import '../services/contract_sync_service.dart';
+
+/// App 生命周期对轮询的处置（纯函数，便于单测）。
+///
+/// 关键规则：**只在 paused/detached 与 resumed 时动定时器**。
+/// `inactive` 会在下拉通知栏、来电横幅、多任务预览时频繁触发；
+/// 对它做起停会让定时器抖动，反而更耗电。
+enum PollingAction { pause, resume, none }
+
+PollingAction pollingActionFor(AppLifecycleState state) {
+  switch (state) {
+    case AppLifecycleState.paused:
+    case AppLifecycleState.detached:
+      return PollingAction.pause;
+    case AppLifecycleState.resumed:
+      return PollingAction.resume;
+    case AppLifecycleState.inactive:
+    case AppLifecycleState.hidden:
+      return PollingAction.none;
+  }
+}
 
 /// 主导航页面 - 带底部导航栏
 class MainNavigation extends StatefulWidget {
@@ -20,11 +41,15 @@ class MainNavigation extends StatefulWidget {
   State<MainNavigation> createState() => _MainNavigationState();
 }
 
-class _MainNavigationState extends State<MainNavigation> {
+class _MainNavigationState extends State<MainNavigation>
+    with WidgetsBindingObserver {
   int _currentIndex = 0;
 
-  // 懒加载：记录哪些页面已经构建过，避免一次性构建6个页面
-  final Set<int> _builtPages = {0}; // 首页默认构建
+  // 在 initState 的 postFrame 里取一次，dispose 时不再碰 BuildContext
+  // （在 dispose 里 context.read 是未定义行为，旧代码靠 try/catch 掩盖）。
+  FundingRateProvider? _fundingProvider;
+  MarketOverviewProvider? _overviewProvider;
+  FundingRateSettings? _fundingSettings;
 
   Widget _buildScreen(int index) {
     switch (index) {
@@ -48,11 +73,32 @@ class _MainNavigationState extends State<MainNavigation> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 初始化费率设置并启动自动更新
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _fundingProvider = context.read<FundingRateProvider>();
+      _overviewProvider = context.read<MarketOverviewProvider>();
+      _fundingSettings = context.read<FundingRateSettings>();
       _initFundingRateUpdate();
       _initContractSync();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (pollingActionFor(state)) {
+      case PollingAction.pause:
+        _overviewProvider?.pauseAutoRefresh();
+        _fundingProvider?.stopPeriodicUpdate();
+      case PollingAction.resume:
+        _overviewProvider?.resumeAutoRefresh();
+        if (_fundingSettings?.autoUpdateEnabled ?? false) {
+          _fundingProvider?.startPeriodicUpdate();
+        }
+      case PollingAction.none:
+        break;
+    }
   }
 
   Future<void> _initFundingRateUpdate() async {
@@ -64,10 +110,13 @@ class _MainNavigationState extends State<MainNavigation> {
     }
   }
 
-  /// 懒加载页面：只构建访问过的页面，避免启动时一次性创建全部6个页面
+  /// 切 tab 会重建页面：`KeyedSubtree` 用当前 index 做 key，旧页面因此被 dispose。
+  ///
+  /// 这是有意的取舍——扫描器/WS 随页面离开而停止（省电），代价是页面状态与
+  /// 首屏等待（「反弹」页每次回来都要重新扫描一轮）。
+  /// 若要保活，请改成 `IndexedStack` **并**给每个页面加可见性门控，
+  /// 只保活不加门控会让 6 套轮询同时跑，电量更差。
   Widget _buildCurrentPage() {
-    _builtPages.add(_currentIndex);
-    // 只保留当前页面在内存中，之前访问过的页面重建
     return KeyedSubtree(
       key: ValueKey(_currentIndex),
       child: _buildScreen(_currentIndex),
@@ -160,12 +209,10 @@ class _MainNavigationState extends State<MainNavigation> {
 
   @override
   void dispose() {
-    // 停止费率自动更新
-    try {
-      context.read<FundingRateProvider>().stopPeriodicUpdate();
-    } catch (_) {
-      // Provider 可能未初始化，忽略错误
-    }
+    WidgetsBinding.instance.removeObserver(this);
+    // 停止费率自动更新（用 initState 里缓存的引用，不再在 dispose 里碰 context）
+    _fundingProvider?.stopPeriodicUpdate();
+    _overviewProvider?.pauseAutoRefresh();
     super.dispose();
   }
 }

@@ -168,8 +168,23 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
   );
   debugPrint('🔧 callbackDispatcher: 规则 R 扫描器已就绪');
 
+  // 回撤分析依赖较重，放在循环外只构造一次（每 60s 调用时复用）。
+  PumpAnalyticsService? pullbackAnalytics;
+  try {
+    pullbackAnalytics = PumpAnalyticsService(
+      repository: RepositoryFactory.create(),
+      config: pumpConfig,
+    );
+  } catch (e) {
+    debugPrint('[Pullback] 分析器构造失败: $e');
+  }
+
   Timer.periodic(const Duration(seconds: 5), (timer) async {
-    debugPrint('🔧 callbackDispatcher: 定时器触发 #${timer.tick}');
+    // 心跳日志只在 debug 打：release 下 debugPrint 仍会写 logcat，
+    // 5 秒一条 = 一天 1.7 万行，纯噪音。
+    if (kDebugMode) {
+      debugPrint('🔧 callbackDispatcher: 定时器触发 #${timer.tick}');
+    }
 
     // 只在第一次更新通知，之后不再更新以避免通知重复弹出
     if (timer.tick == 1 && service is AndroidServiceInstance) {
@@ -187,13 +202,9 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
     }
 
     // 每 12 个周期（约 1 分钟）执行一次回撤分析
-    if (timer.tick % 12 == 0) {
+    if (timer.tick % 12 == 0 && pullbackAnalytics != null) {
       try {
-        final analytics = PumpAnalyticsService(
-          repository: RepositoryFactory.create(),
-          config: PumpConfig(),
-        );
-        await analytics.analyzePullbacks();
+        await pullbackAnalytics.analyzePullbacks();
       } catch (e) {
         debugPrint('回撤分析失败: $e');
       }

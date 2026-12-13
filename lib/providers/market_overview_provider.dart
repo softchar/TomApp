@@ -267,6 +267,21 @@ class MarketOverviewProvider extends ChangeNotifier {
     });
   }
 
+  /// 暂停轮询（App 进入后台时由 [MainNavigation] 调用）。
+  ///
+  /// 这个 Provider 是应用级常驻的，定时器一旦启动就再也不会停；不暂停的话
+  /// 用户切到后台后每 30 秒仍会拉一次全市场 24h ticker（weight 40）。
+  void pauseAutoRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+  }
+
+  /// 恢复轮询，并立刻补一次（回到前台时用，避免显示过期榜单）。
+  void resumeAutoRefresh() {
+    if (_refreshTimer != null) return;
+    _startAutoRefresh();
+  }
+
   /// 刷新数据
   Future<void> refresh() async {
     await fetchMarketOverview();

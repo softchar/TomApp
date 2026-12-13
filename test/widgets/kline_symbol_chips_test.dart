@@ -69,4 +69,12 @@ void main() {
     expect(find.text('POWERUSDT'), findsNothing);
     expect(find.byKey(const ValueKey('kline-chip-POWERUSDT')), findsOneWidget);
   });
+
+  testWidgets('标签可点高度 ≥ 40（触达体验，防止以后又被压小）', (tester) async {
+    await tester.pumpWidget(host(selected: 'POWERUSDT'));
+
+    final size =
+        tester.getSize(find.byKey(const ValueKey('kline-chip-POWERUSDT')));
+    expect(size.height, greaterThanOrEqualTo(40));
+  });
 }
