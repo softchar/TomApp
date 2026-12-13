@@ -4,6 +4,7 @@ import 'package:tomapp/providers/kline_provider.dart';
 import 'package:tomapp/providers/market_overview_provider.dart';
 import 'package:tomapp/services/long_short_provider.dart';
 import 'package:tomapp/widgets/interval_selector.dart';
+import 'package:tomapp/widgets/kline_symbol_chips.dart';
 import 'package:tomapp/services/theme_provider.dart';
 import 'package:tomapp/widgets/flchart_kline_widget.dart';
 import 'package:tomapp/models/kline_data.dart';
@@ -113,7 +114,11 @@ class _IntervalSelectorWidget extends StatelessWidget {
   }
 }
 
-/// Top10 合约按钮列表（始终显示）
+/// Top10 合约按钮列表（始终显示）。
+///
+/// 高亮必须跟随 `KlineProvider.symbol`，所以两层都要监听：
+/// 外层 `Consumer` 拿榜单（MarketOverviewProvider），内层 `Selector` 拿当前选中合约。
+/// 旧实现内层用 `context.read` 一次性取值，切合约后 widget 不重建 —— 标签停在旧合约上。
 class _TopSymbolsWidget extends StatelessWidget {
   const _TopSymbolsWidget();
 
@@ -121,73 +126,28 @@ class _TopSymbolsWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer<MarketOverviewProvider>(
       builder: (context, marketProvider, child) {
-        final topSymbols = marketProvider.overview?.topGainers.take(10).toList() ?? [];
-
+        final topSymbols =
+            marketProvider.overview?.topGainers.take(10).toList() ?? const [];
         if (topSymbols.isEmpty) {
           return const SizedBox.shrink();
         }
+        final symbols = topSymbols
+            .map((ticker) => ticker.symbol)
+            .toList(growable: false);
 
-        return Container(
-          color: AppColors.background,
-          height: 50,
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            itemCount: topSymbols.length,
-            separatorBuilder: (context, index) => const SizedBox(width: AppSpacing.sm),
-            itemBuilder: (context, index) {
-              final ticker = topSymbols[index];
-              final symbol = ticker.symbol.replaceAll('USDT', '');
-              final isSelected = context.read<KlineProvider>().symbol == ticker.symbol;
-
-              return _buildSymbolButton(
-                context: context,
-                symbol: symbol,
-                isSelected: isSelected,
-                onTap: () {
-                  context.read<KlineProvider>().switchSymbol(ticker.symbol);
-                  // 切换合约时获取该合约的多空比数据
-                  context.read<LongShortProvider>().fetchRatioForSymbol(ticker.symbol);
-                },
-              );
+        return Selector<KlineProvider, String>(
+          selector: (context, provider) => provider.symbol,
+          builder: (context, currentSymbol, _) => KlineSymbolChips(
+            symbols: symbols,
+            selectedSymbol: currentSymbol,
+            onSelect: (symbol) {
+              context.read<KlineProvider>().switchSymbol(symbol);
+              // 切换合约时获取该合约的多空比数据
+              context.read<LongShortProvider>().fetchRatioForSymbol(symbol);
             },
           ),
         );
       },
-    );
-  }
-
-  Widget _buildSymbolButton({
-    required BuildContext context,
-    required String symbol,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: AppSpacing.sm),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : AppColors.surface,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.border,
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              symbol,
-              style: AppTextStyles.labelMedium.copyWith(
-                fontWeight: FontWeight.bold,
-                color: isSelected ? AppColors.onBackground : AppColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
