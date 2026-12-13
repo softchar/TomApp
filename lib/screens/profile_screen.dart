@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/theme_provider.dart';
@@ -8,6 +9,7 @@ import '../services/kline_cache_service.dart';
 import '../services/pump_config_service.dart';
 import '../services/contract_sync_settings.dart';
 import '../services/contract_sync_service.dart';
+import '../services/rule_r/rule_r_debug_sample.dart';
 import '../providers/kline_provider.dart';
 import '../providers/alert_settings_provider.dart';
 import '../services/rebound/rebound_timeframes.dart';
@@ -290,6 +292,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ? null
                         : () => _testApiConnection(context),
                   ),
+                  // 规则 R 样例通知（仅 debug 构建可见）
+                  if (kDebugMode) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.visibility_outlined, size: 18),
+                      label: const Text('规则 R 样例通知（debug）'),
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        try {
+                          await RuleRDebugSample.push();
+                          if (mounted) {
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text('已发送规则 R 样例通知'),
+                                duration: Duration(seconds: 1),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            messenger.showSnackBar(
+                              SnackBar(content: Text('样例通知失败: $e')),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -32,6 +32,11 @@ import 'package:http/http.dart' as http;
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_background_service_android/flutter_background_service_android.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:tomapp/services/rule_r/rule_r_data_source.dart';
+import 'package:tomapp/services/rule_r/rule_r_notification_service.dart';
+import 'package:tomapp/services/rule_r/rule_r_runner.dart';
+import 'package:tomapp/services/rule_r/rule_r_scanner.dart';
+import 'package:tomapp/services/rule_r/rule_r_store.dart';
 
 // Pump检测器 (简化版用于后台服务)
 class _PricePoint {
@@ -146,6 +151,20 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
   final pumpDetector = _PumpDetector(threshold: pumpConfig.baseThreshold);
   debugPrint('🔧 callbackDispatcher: PumpDetector 已创建，阈值: ${pumpConfig.baseThreshold}%');
 
+  // ─── 规则 R 观察提醒（只读扫描 + 本地通知，不下单）───────────
+  // 调度：4h 收盘后 60–120s 扫一次，靠「上次扫过的 4h 根」去重/补扫，
+  // 不使用秒级 Timer.periodic 直接发请求（历史上导致过通知洪水 + 被 MIUI 杀）。
+  final ruleRStore = RuleRStore();
+  final ruleRRunner = RuleRRunner(
+    store: ruleRStore,
+    scanner: RuleRScanner(
+      dataSource: FapiRuleRDataSource(),
+      store: ruleRStore,
+      notifier: RuleRNotificationService(),
+    ),
+  );
+  debugPrint('🔧 callbackDispatcher: 规则 R 扫描器已就绪');
+
   Timer.periodic(const Duration(seconds: 5), (timer) async {
     debugPrint('🔧 callbackDispatcher: 定时器触发 #${timer.tick}');
 
@@ -155,6 +174,13 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
         title: 'TomApp',
         content: '后台监控运行中',
       );
+    }
+
+    // 规则 R：每 5s 只做一次纯内存的「到点了吗」判断，真正扫描每 4h 一次
+    try {
+      await ruleRRunner.tick(DateTime.now().toUtc());
+    } catch (e) {
+      debugPrint('[RuleR] tick 异常: $e');
     }
 
     // 每 12 个周期（约 1 分钟）执行一次回撤分析
@@ -286,6 +312,14 @@ Future<void> _deferredInit() async {
     await FavoriteService().initialize();
   } catch (e) {
     debugPrint('收藏服务初始化失败: $e');
+  }
+
+  try {
+    // 规则 R：在 UI isolate 里初始化通知渠道并注册「点击跳 K 线」回调
+    // （后台 isolate 只负责 show；点击回调需要 UI isolate 的 navigator）
+    await RuleRNotificationService().initialize();
+  } catch (e) {
+    debugPrint('规则 R 通知初始化失败: $e');
   }
 
   try {

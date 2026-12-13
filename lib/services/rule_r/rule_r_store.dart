@@ -1,0 +1,304 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:tomapp/models/rule_r_observation.dart';
+
+/// 规则 R 的本地持久化（只用 shared_preferences，不新建数据库）。
+///
+/// 存储四类状态：
+/// 1. `rule_r_last_scanned_bar`：上次已扫过的 4h 根（开盘时间，毫秒），
+///    用于「按 4h 边界判断是否该扫」以及「重启后补扫一次」。
+/// 2. `rule_r_cooldowns`：合约 → 上次推送时间（毫秒），实现 24h 冷却。
+/// 3. `rule_r_paper_records`：纸面记录 JSON 数组（只存不显示，供以后复核）。
+/// 4. `rule_r_snapshot_v1`：4h 边界时的全市场 lastPrice 快照，用作下一次
+///    扫描的粗筛基准（见 [RuleRSnapshot]）；冷启动缺失时降级为 24h 低点超集。
+/// 5. `rule_r_exchange_info_v1`：exchangeInfo 的 tickSize/pricePrecision 缓存
+///    （每天刷新一次，避免每次扫描都多打一个请求）。
+class RuleRStore {
+  static const String keyLastScannedBar = 'rule_r_last_scanned_bar';
+  static const String keyCooldowns = 'rule_r_cooldowns';
+  static const String keyPaperRecords = 'rule_r_paper_records';
+  static const String keySnapshot = 'rule_r_snapshot_v1';
+  static const String keyExchangeInfo = 'rule_r_exchange_info_v1';
+
+  /// 纸面记录上限（避免 shared_preferences 无界增长）。
+  static const int maxPaperRecords = 1000;
+
+  /// exchangeInfo 缓存有效期。
+  static const Duration exchangeInfoTtl = Duration(days: 1);
+
+  /// 冷却表上限（超过则丢弃最旧的记录）。
+  static const int maxCooldownEntries = 800;
+
+  final Future<SharedPreferences> Function() _prefsProvider;
+
+  RuleRStore({Future<SharedPreferences> Function()? prefsProvider})
+      : _prefsProvider = prefsProvider ?? SharedPreferences.getInstance;
+
+  Future<SharedPreferences> get _prefs => _prefsProvider();
+
+  // ── 上次扫过的 4h 根 ────────────────────────────────────
+
+  Future<DateTime?> readLastScannedBar() async {
+    try {
+      final prefs = await _prefs;
+      final ms = prefs.getInt(keyLastScannedBar);
+      if (ms == null) return null;
+      return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+    } catch (e) {
+      debugPrint('[RuleR] 读取 lastScannedBar 失败: $e');
+      return null;
+    }
+  }
+
+  Future<void> writeLastScannedBar(DateTime barOpenTimeUtc) async {
+    try {
+      final prefs = await _prefs;
+      await prefs.setInt(
+        keyLastScannedBar,
+        barOpenTimeUtc.toUtc().millisecondsSinceEpoch,
+      );
+    } catch (e) {
+      debugPrint('[RuleR] 写入 lastScannedBar 失败: $e');
+    }
+  }
+
+  // ── 24h 冷却 ──────────────────────────────────────────
+
+  /// 读取全部冷却表（合约 → 上次推送时间）。
+  Future<Map<String, DateTime>> readCooldowns() async {
+    try {
+      final prefs = await _prefs;
+      final raw = prefs.getString(keyCooldowns);
+      if (raw == null || raw.isEmpty) return {};
+      final decoded = json.decode(raw);
+      if (decoded is! Map) return {};
+      final out = <String, DateTime>{};
+      decoded.forEach((k, v) {
+        final ms = (v as num?)?.toInt();
+        if (k is String && ms != null) {
+          out[k] = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+        }
+      });
+      return out;
+    } catch (e) {
+      debugPrint('[RuleR] 读取 cooldowns 失败: $e');
+      return {};
+    }
+  }
+
+  /// 记录某个合约的推送时间，并顺手清理已过冷却期的条目。
+  Future<void> writeCooldown(
+    String symbol,
+    DateTime pushedAtUtc, {
+    Duration cooldown = const Duration(hours: 24),
+  }) async {
+    try {
+      final prefs = await _prefs;
+      final map = <String, int>{};
+      final existing = prefs.getString(keyCooldowns);
+      if (existing != null && existing.isNotEmpty) {
+        final decoded = json.decode(existing);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            final ms = (v as num?)?.toInt();
+            if (k is String && ms != null) map[k] = ms;
+          });
+        }
+      }
+      map[symbol] = pushedAtUtc.toUtc().millisecondsSinceEpoch;
+
+      // 清理过期条目（保留最近 maxCooldownEntries 条）
+      final cutoff = pushedAtUtc
+          .toUtc()
+          .subtract(cooldown)
+          .millisecondsSinceEpoch;
+      map.removeWhere((_, ms) => ms < cutoff);
+      if (map.length > maxCooldownEntries) {
+        final sorted = map.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+        map
+          ..clear()
+          ..addEntries(sorted.take(maxCooldownEntries));
+      }
+
+      await prefs.setString(keyCooldowns, json.encode(map));
+    } catch (e) {
+      debugPrint('[RuleR] 写入 cooldown 失败: $e');
+    }
+  }
+
+  // ── 纸面记录 ──────────────────────────────────────────
+
+  Future<List<RuleRObservation>> readPaperRecords() async {
+    try {
+      final prefs = await _prefs;
+      final raw = prefs.getString(keyPaperRecords);
+      if (raw == null || raw.isEmpty) return [];
+      final decoded = json.decode(raw);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType<Map>()
+          .map((m) => RuleRObservation.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (e) {
+      debugPrint('[RuleR] 读取纸面记录失败: $e');
+      return [];
+    }
+  }
+
+  /// 追加一条纸面记录（只存不显示）。
+  Future<void> appendPaperRecord(RuleRObservation record) async {
+    try {
+      final prefs = await _prefs;
+      final records = await readPaperRecords();
+      records.add(record);
+      final trimmed = records.length > maxPaperRecords
+          ? records.sublist(records.length - maxPaperRecords)
+          : records;
+      await prefs.setString(
+        keyPaperRecords,
+        json.encode(trimmed.map((r) => r.toJson()).toList()),
+      );
+    } catch (e) {
+      debugPrint('[RuleR] 写入纸面记录失败: $e');
+    }
+  }
+
+  // ── 4h 边界快照（粗筛基准）────────────────────────────
+
+  Future<RuleRSnapshot?> readSnapshot() async {
+    try {
+      final prefs = await _prefs;
+      final raw = prefs.getString(keySnapshot);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = json.decode(raw);
+      if (decoded is! Map) return null;
+      return RuleRSnapshot.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (e) {
+      debugPrint('[RuleR] 读取快照失败: $e');
+      return null;
+    }
+  }
+
+  Future<void> writeSnapshot(RuleRSnapshot snapshot) async {
+    try {
+      final prefs = await _prefs;
+      await prefs.setString(keySnapshot, json.encode(snapshot.toJson()));
+    } catch (e) {
+      debugPrint('[RuleR] 写入快照失败: $e');
+    }
+  }
+
+  // ── exchangeInfo 缓存（tickSize / pricePrecision）───────
+
+  Future<RuleRExchangeInfo?> readExchangeInfo() async {
+    try {
+      final prefs = await _prefs;
+      final raw = prefs.getString(keyExchangeInfo);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = json.decode(raw);
+      if (decoded is! Map) return null;
+      return RuleRExchangeInfo.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (e) {
+      debugPrint('[RuleR] 读取 exchangeInfo 缓存失败: $e');
+      return null;
+    }
+  }
+
+  /// 读取仍在有效期内的 exchangeInfo 缓存；过期返回 null。
+  Future<RuleRExchangeInfo?> readFreshExchangeInfo(
+    DateTime nowUtc, {
+    Duration ttl = exchangeInfoTtl,
+  }) async {
+    final cached = await readExchangeInfo();
+    if (cached == null) return null;
+    if (nowUtc.difference(cached.savedAtUtc) > ttl) return null;
+    return cached;
+  }
+
+  Future<void> writeExchangeInfo(RuleRExchangeInfo info) async {
+    try {
+      final prefs = await _prefs;
+      await prefs.setString(keyExchangeInfo, json.encode(info.toJson()));
+    } catch (e) {
+      debugPrint('[RuleR] 写入 exchangeInfo 缓存失败: $e');
+    }
+  }
+}
+
+/// 4h 边界时的全市场 lastPrice 快照。
+///
+/// [barOpenTimeUtc] 是「取快照这一刻刚刚收盘的 4h 根」的开盘时间，
+/// 因此它的价格可近似该根的收盘价，供**下一根**扫描做粗筛基准：
+/// `move_est = lastPrice_now / snapshot[barOpenTimeUtc - 4h] - 1`。
+///
+/// 粗筛阈值取 6%（而不是 8%）：快照取在收盘后约 90 秒，存在价格漂移，
+/// 留 2pp 余量保证「触发的事件不会被粗筛漏掉」。
+class RuleRSnapshot {
+  final DateTime barOpenTimeUtc;
+  final Map<String, double> prices;
+
+  const RuleRSnapshot({
+    required this.barOpenTimeUtc,
+    required this.prices,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'barOpenTimeUtc': barOpenTimeUtc.toUtc().toIso8601String(),
+        'prices': prices,
+      };
+
+  factory RuleRSnapshot.fromJson(Map<String, dynamic> json) {
+    final rawPrices = json['prices'];
+    final prices = <String, double>{};
+    if (rawPrices is Map) {
+      rawPrices.forEach((k, v) {
+        final d = (v as num?)?.toDouble();
+        if (k is String && d != null) prices[k] = d;
+      });
+    }
+    return RuleRSnapshot(
+      barOpenTimeUtc:
+          DateTime.parse(json['barOpenTimeUtc'] as String).toUtc(),
+      prices: prices,
+    );
+  }
+}
+
+/// exchangeInfo 的本地缓存（只留格式化需要的两个字段）。
+class RuleRExchangeInfo {
+  final DateTime savedAtUtc;
+
+  /// 合约 → 格式化信息。
+  final Map<String, RuleRSymbolFilter> filters;
+
+  const RuleRExchangeInfo({
+    required this.savedAtUtc,
+    required this.filters,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'savedAtUtc': savedAtUtc.toUtc().toIso8601String(),
+        'filters': filters.map((k, v) => MapEntry(k, v.toJson())),
+      };
+
+  factory RuleRExchangeInfo.fromJson(Map<String, dynamic> json) {
+    final filters = <String, RuleRSymbolFilter>{};
+    final raw = json['filters'];
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        if (k is String && v is Map) {
+          filters[k] =
+              RuleRSymbolFilter.fromJson(Map<String, dynamic>.from(v));
+        }
+      });
+    }
+    return RuleRExchangeInfo(
+      savedAtUtc: DateTime.parse(json['savedAtUtc'] as String).toUtc(),
+      filters: filters,
+    );
+  }
+}
