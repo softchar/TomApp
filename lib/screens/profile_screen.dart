@@ -11,6 +11,13 @@ import '../services/contract_sync_settings.dart';
 import '../services/contract_sync_service.dart';
 import '../services/rule_r/rule_r_debug_sample.dart';
 import '../services/rule_r/rule_r_alarm.dart';
+import '../services/rule_r/rule_r_conditions.dart';
+import '../services/rule_r/rule_r_data_source.dart';
+import '../services/rule_r/rule_r_notification_service.dart';
+import '../services/rule_r/rule_r_runner.dart';
+import '../services/rule_r/rule_r_scanner.dart';
+import '../services/rule_r/rule_r_store.dart';
+import '../models/rule_r_observation.dart';
 import '../providers/kline_provider.dart';
 import '../providers/alert_settings_provider.dart';
 import '../services/rebound/rebound_timeframes.dart';
@@ -44,6 +51,205 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final BinanceApiService _apiService = BinanceApiService();
   int _notificationCount = 0;
   bool _isTestingConnection = false;
+
+  // ─── 运行状态（运行条件自检）────────────────────────────
+  final RuleRStore _ruleRStore = RuleRStore();
+  RuleRAlarmStatus? _ruleRAlarmStatus;
+  RuleRLastScan? _ruleRLastScan;
+  int _ruleRNetworkStreak = 0;
+  bool _ruleRChecking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 首帧后加载一次运行条件（不阻塞列表渲染）
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadRuleRConditions();
+    });
+  }
+
+  /// 读一遍运行条件（闹钟权限/电池白名单来自原生 status，网络与上次扫描来自 store）。
+  Future<void> _loadRuleRConditions() async {
+    RuleRAlarmStatus? status;
+    RuleRLastScan? lastScan;
+    var streak = 0;
+    try {
+      status = await RuleRAlarmChannel.status();
+    } catch (e) {
+      debugPrint('[RuleR] 读取闹钟状态失败: $e');
+    }
+    try {
+      lastScan = await _ruleRStore.readLastScan();
+      streak = await _ruleRStore.readNetworkFailStreak();
+    } catch (e) {
+      debugPrint('[RuleR] 读取扫描摘要失败: $e');
+    }
+    if (!mounted) return;
+    setState(() {
+      _ruleRAlarmStatus = status;
+      _ruleRLastScan = lastScan;
+      _ruleRNetworkStreak = streak;
+    });
+  }
+
+  /// 「立即自检并扫描」：复用同一个 RuleRRunner / RuleRScanner（force 只跳过
+  /// 「到点了吗」和「这根扫过没」，没有第二套扫描路径）。
+  Future<void> _runRuleRScanNow() async {
+    if (_ruleRChecking) return;
+    setState(() => _ruleRChecking = true);
+    final messenger = ScaffoldMessenger.of(context);
+    String text;
+    try {
+      final runner = RuleRRunner(
+        store: _ruleRStore,
+        scanner: RuleRScanner(
+          dataSource: FapiRuleRDataSource(),
+          store: _ruleRStore,
+          notifier: RuleRNotificationService(),
+        ),
+      );
+      final outcome = await runner.tick(DateTime.now().toUtc(), force: true);
+      if (outcome == null) {
+        text = '本次没有扫描（上一次还在跑）';
+      } else if (outcome.phase == 'skip-window') {
+        text = '当前这根在剔除窗口（16–24 UTC），按规则不评估';
+      } else {
+        text = '扫描完成：检查 ${outcome.symbolsChecked}/${outcome.symbolsTotal}，'
+            '候选 ${outcome.candidates}，推送 ${outcome.pushed}'
+            '${outcome.networkDown ? '，网络不可用' : ''}';
+      }
+    } catch (e) {
+      text = '自检失败：$e';
+    }
+    await _loadRuleRConditions();
+    if (!mounted) return;
+    setState(() => _ruleRChecking = false);
+    messenger.showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 4)),
+    );
+  }
+
+  Color _ruleRLevelColor(RuleRConditionLevel level) {
+    switch (level) {
+      case RuleRConditionLevel.ok:
+        return Colors.green;
+      case RuleRConditionLevel.warn:
+        return Colors.orange;
+      case RuleRConditionLevel.bad:
+        return Colors.red;
+      case RuleRConditionLevel.unknown:
+        return Colors.grey;
+    }
+  }
+
+  String _ruleRLevelLabel(RuleRConditionLevel level) {
+    switch (level) {
+      case RuleRConditionLevel.ok:
+        return '正常';
+      case RuleRConditionLevel.warn:
+        return '注意';
+      case RuleRConditionLevel.bad:
+        return '阻塞';
+      case RuleRConditionLevel.unknown:
+        return '未知';
+    }
+  }
+
+  Widget _buildRuleRConditionsCard() {
+    final status = _ruleRAlarmStatus;
+    final items = RuleRConditions.evaluate(RuleRConditionInput(
+      canExact: status == null ? null : (status.error != null ? null : status.canExact),
+      batteryIgnoring: status?.batteryIgnoring,
+      lastScan: _ruleRLastScan,
+      networkFailStreak: _ruleRNetworkStreak,
+      nowUtc: DateTime.now().toUtc(),
+    ));
+
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final item in items) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    margin: const EdgeInsets.only(top: 5, right: 8),
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: _ruleRLevelColor(item.level),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              item.title,
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _ruleRLevelLabel(item.level),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: _ruleRLevelColor(item.level),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.detail,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade700,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // 单项的修复入口
+                  if (item.key == 'alarm' && item.isBlocking)
+                    TextButton(
+                      onPressed: () => RuleRAlarmChannel.openExactAlarmSettings(),
+                      child: const Text('去授权'),
+                    ),
+                  if (item.key == 'battery' &&
+                      item.level == RuleRConditionLevel.warn)
+                    TextButton(
+                      onPressed: () =>
+                          RuleRAlarmChannel.openBatteryOptimizationSettings(),
+                      child: const Text('去设置'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+            FilledButton.tonalIcon(
+              onPressed: _ruleRChecking ? null : _runRuleRScanNow,
+              icon: _ruleRChecking
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.play_circle_outline, size: 18),
+              label: Text(_ruleRChecking ? '扫描中…' : '立即自检并扫描'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   final List<String> _randomMessages = [
     'RIVERUSDT 的资费间隔已变为1小时',
@@ -229,6 +435,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               );
             },
           ),
+          const SizedBox(height: 32),
+          // ─── 运行状态（运行条件自检）──────────────────────────
+          _buildSectionHeader('运行状态'),
+          _buildRuleRConditionsCard(),
           const SizedBox(height: 32),
           // 测试部分
           _buildSectionHeader('测试功能'),

@@ -66,6 +66,20 @@ class MainActivity : FlutterActivity() {
 
                         "status" -> result.success(RuleRAlarm.status(this))
 
+                        // 打开系统的电池优化列表（用户把我们设为「不限制」）
+                        "openBatteryOptimizationSettings" -> {
+                            try {
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                                result.success(true)
+                            } catch (e: Exception) {
+                                result.error("no_settings", e.message, null)
+                            }
+                        }
+
                         // 打开系统「闹钟与提醒」授权页（Android 12+ 精确闹钟专用权限）
                         "openExactAlarmSettings" -> {
                             try {

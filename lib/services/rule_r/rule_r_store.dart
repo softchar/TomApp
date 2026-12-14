@@ -50,6 +50,9 @@ class RuleRStore {
   /// 网络事件列表上限。
   static const int maxNetworkEvents = 200;
 
+  /// 最近一次扫描的摘要（给「运行状态」小节）。
+  static const String keyLastScan = 'rule_r_last_scan';
+
   /// 纸面记录上限（避免 shared_preferences 无界增长）。
   static const int maxPaperRecords = 1000;
 
@@ -325,6 +328,31 @@ class RuleRStore {
     } catch (e) {
       debugPrint('[RuleR] 读取网络事件失败: $e');
       return const [];
+    }
+  }
+
+  // ── 最近一次扫描摘要（「运行状态」小节用）───────────────
+
+  Future<RuleRLastScan?> readLastScan() async {
+    try {
+      final prefs = await _prefs;
+      final raw = prefs.getString(keyLastScan);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = json.decode(raw);
+      if (decoded is! Map) return null;
+      return RuleRLastScan.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (e) {
+      debugPrint('[RuleR] 读取上次扫描摘要失败: $e');
+      return null;
+    }
+  }
+
+  Future<void> writeLastScan(RuleRLastScan scan) async {
+    try {
+      final prefs = await _prefs;
+      await prefs.setString(keyLastScan, json.encode(scan.toJson()));
+    } catch (e) {
+      debugPrint('[RuleR] 写上次扫描摘要失败: $e');
     }
   }
 

@@ -66,16 +66,27 @@ class RuleRRunner {
 
   /// 每次 tick 调一次：到了该扫的时刻才真的发请求。
   ///
+  /// [force] 供「我的 → 运行状态 → 立即自检并扫描」用：跳过「到点了吗」与
+  /// 「这根扫过没」两道判断，直接跑一次当前 bar 的扫描（仍然走同一个
+  /// [RuleRScanner.scanOnce] 路径，待评队列与 24h 冷却照旧）。
+  /// [wasAlarmWake] / [isBoundaryWake] 只用于把「这次是闹钟叫醒的」记进扫描摘要。
+  ///
   /// 返回 null 表示本次没有扫描（不到时间 / 已扫过 / 上一次还在跑 / 网络退避中）。
-  Future<RuleRScanOutcome?> tick(DateTime nowUtc) async {
+  Future<RuleRScanOutcome?> tick(
+    DateTime nowUtc, {
+    bool force = false,
+    bool wasAlarmWake = false,
+    bool isBoundaryWake = false,
+  }) async {
     if (_busy) return null;
 
     final now = nowUtc.toUtc();
 
-    // 网络不可用后的退避窗口内直接返回（省电；闹钟会按 10 分钟重试）
+    // 网络不可用后的退避窗口内直接返回（省电；闹钟会按 10 分钟重试）。
+    // 手动「立即自检」不受退避限制 —— 用户主动点的，就该立刻试一次。
     final backoff = _backoffUntil;
     if (backoff != null) {
-      if (now.isBefore(backoff)) return null;
+      if (now.isBefore(backoff) && !force) return null;
       _backoffUntil = null;
     }
 
@@ -83,11 +94,12 @@ class RuleRRunner {
       _lastScannedBar = await store.readLastScannedBar();
       _lastScannedLoaded = true;
     }
-    if (!isDue(
-      nowUtc: now,
-      lastScannedBar: _lastScannedBar,
-      postCloseDelay: postCloseDelay,
-    )) {
+    if (!force &&
+        !isDue(
+          nowUtc: now,
+          lastScannedBar: _lastScannedBar,
+          postCloseDelay: postCloseDelay,
+        )) {
       return null;
     }
 
@@ -95,7 +107,7 @@ class RuleRRunner {
     try {
       // 「开始 / 继续 / 跳过」的分阶段日志由 scanner 自己打（它知道本 tick 到底在
       // 第一道还是第二道、是不是补扫），这里不再重复打一行容易误导的「开始扫描」。
-      final outcome = await scanner.scanOnce(nowUtc: now);
+      final outcome = await scanner.scanOnce(nowUtc: now, force: force);
       if (outcome.completed && outcome.barOpenTimeUtc != null) {
         _lastScannedBar = outcome.barOpenTimeUtc;
       }
@@ -115,12 +127,55 @@ class RuleRRunner {
               '退避 ${networkBackoff.inMinutes} 分钟再试');
         }
       }
+
+      // 记一份扫描摘要（「运行状态」小节读它；老的成功时间要保留）
+      await _recordLastScan(
+        outcome,
+        now: now,
+        wasAlarmWake: wasAlarmWake,
+        isBoundaryWake: isBoundaryWake,
+      );
+
       return outcome;
     } catch (e, st) {
       debugPrint('[RuleR] 扫描异常: $e\n$st');
       return null;
     } finally {
       _busy = false;
+    }
+  }
+
+  Future<void> _recordLastScan(
+    RuleRScanOutcome outcome, {
+    required DateTime now,
+    required bool wasAlarmWake,
+    required bool isBoundaryWake,
+  }) async {
+    try {
+      final prev = await store.readLastScan();
+      final bar = outcome.barOpenTimeUtc;
+      if (bar == null) return;
+      final okNow = outcome.requestsOk > 0 && !outcome.networkDown;
+      await store.writeLastScan(RuleRLastScan(
+        barOpenTimeUtc: bar,
+        atUtc: now,
+        phase: outcome.phase,
+        completed: outcome.completed,
+        wasAlarmWake: wasAlarmWake,
+        isBoundary: isBoundaryWake,
+        symbolsTotal: outcome.symbolsTotal,
+        symbolsChecked: outcome.symbolsChecked,
+        candidates: outcome.candidates,
+        evaluated: outcome.evaluated,
+        triggered: outcome.triggered,
+        pushed: outcome.pushed,
+        failed: outcome.failed,
+        requests: outcome.requests,
+        networkDown: outcome.networkDown,
+        lastSuccessAtUtc: okNow ? now : prev?.lastSuccessAtUtc,
+      ));
+    } catch (e) {
+      debugPrint('[RuleR] 记录扫描摘要失败: $e');
     }
   }
 }

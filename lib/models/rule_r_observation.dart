@@ -499,6 +499,106 @@ class RuleRNetworkEvent {
   }
 }
 
+/// 最近一次扫描的摘要（只存一条，给「运行状态」小节展示 + 复核用）。
+class RuleRLastScan {
+  /// 本次扫描针对的 4h 根（开盘时间，UTC）。
+  final DateTime barOpenTimeUtc;
+
+  /// 扫描发生的时刻（UTC）。
+  final DateTime atUtc;
+
+  /// `start` / `continue` / `skip-window`。
+  final String phase;
+
+  /// 本根是否已经扫完（false = 还有待评队列，会继续）。
+  final bool completed;
+
+  /// 这次是不是系统闹钟叫醒的（原生写的唤醒标记）。
+  final bool wasAlarmWake;
+
+  /// 闹钟类型是 `boundary` 还是 `retry`（仅 [wasAlarmWake] 时有意义）。
+  final bool isBoundary;
+
+  final int symbolsTotal;
+  final int symbolsChecked;
+  final int candidates;
+  final int evaluated;
+  final int triggered;
+  final int pushed;
+  final int failed;
+  final int requests;
+
+  /// 本次是否判定网络不可用。
+  final bool networkDown;
+
+  /// **最近一次成功拿到数据**的时刻（历史上一直保留，直到下一次成功）。
+  final DateTime? lastSuccessAtUtc;
+
+  const RuleRLastScan({
+    required this.barOpenTimeUtc,
+    required this.atUtc,
+    this.phase = 'start',
+    this.completed = false,
+    this.wasAlarmWake = false,
+    this.isBoundary = false,
+    this.symbolsTotal = 0,
+    this.symbolsChecked = 0,
+    this.candidates = 0,
+    this.evaluated = 0,
+    this.triggered = 0,
+    this.pushed = 0,
+    this.failed = 0,
+    this.requests = 0,
+    this.networkDown = false,
+    this.lastSuccessAtUtc,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'barOpenTimeUtc': barOpenTimeUtc.toUtc().toIso8601String(),
+        'atUtc': atUtc.toUtc().toIso8601String(),
+        'phase': phase,
+        'completed': completed,
+        'wasAlarmWake': wasAlarmWake,
+        'isBoundary': isBoundary,
+        'symbolsTotal': symbolsTotal,
+        'symbolsChecked': symbolsChecked,
+        'candidates': candidates,
+        'evaluated': evaluated,
+        'triggered': triggered,
+        'pushed': pushed,
+        'failed': failed,
+        'requests': requests,
+        'networkDown': networkDown,
+        if (lastSuccessAtUtc != null)
+          'lastSuccessAtUtc': lastSuccessAtUtc!.toUtc().toIso8601String(),
+      };
+
+  factory RuleRLastScan.fromJson(Map<String, dynamic> json) {
+    DateTime? parse(String? raw) =>
+        raw == null ? null : DateTime.tryParse(raw)?.toUtc();
+    final bar = parse(json['barOpenTimeUtc'] as String?);
+    final at = parse(json['atUtc'] as String?);
+    return RuleRLastScan(
+      barOpenTimeUtc: bar ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      atUtc: at ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      phase: (json['phase'] as String?) ?? 'start',
+      completed: json['completed'] == true,
+      wasAlarmWake: json['wasAlarmWake'] == true,
+      isBoundary: json['isBoundary'] == true,
+      symbolsTotal: (json['symbolsTotal'] as num?)?.toInt() ?? 0,
+      symbolsChecked: (json['symbolsChecked'] as num?)?.toInt() ?? 0,
+      candidates: (json['candidates'] as num?)?.toInt() ?? 0,
+      evaluated: (json['evaluated'] as num?)?.toInt() ?? 0,
+      triggered: (json['triggered'] as num?)?.toInt() ?? 0,
+      pushed: (json['pushed'] as num?)?.toInt() ?? 0,
+      failed: (json['failed'] as num?)?.toInt() ?? 0,
+      requests: (json['requests'] as num?)?.toInt() ?? 0,
+      networkDown: json['networkDown'] == true,
+      lastSuccessAtUtc: parse(json['lastSuccessAtUtc'] as String?),
+    );
+  }
+}
+
 /// 单根 4h K 线的**持久化待评队列**（两阶段）。
 ///
 /// 阶段 A（[pendingSymbols]）：逐合约拉 `klines?interval=4h&limit=3`，

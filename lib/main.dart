@@ -194,7 +194,11 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
       debugPrint('[RuleR] ⏰ 闹钟唤醒 boundary=${wake.isBoundary} '
           'kind=${wake.kind} at=${wake.atUtc.toIso8601String()} '
           '（服务启动耗时 ${wake.age.inSeconds}s）');
-      final outcome = await ruleRRunner.tick(DateTime.now().toUtc());
+      final outcome = await ruleRRunner.tick(
+        DateTime.now().toUtc(),
+        wasAlarmWake: true,
+        isBoundaryWake: wake.isBoundary,
+      );
       debugPrint('[RuleR] ⏰ 闹钟驱动的首次扫描: $outcome');
     }
   } catch (e) {

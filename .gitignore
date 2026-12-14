@@ -50,3 +50,5 @@ pubspec.lock
 pubspec.lock
 build/
 .gradle/
+
+device-evidence/raw/

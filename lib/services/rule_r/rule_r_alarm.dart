@@ -61,6 +61,10 @@ class RuleRAlarmStatus {
   /// 排期类型：`boundary` / `retry`。
   final String kind;
 
+  /// 是否已在电池优化白名单（`isIgnoringBatteryOptimizations`）。
+  /// `null` = 查不到（非 Android / 通道不可用）。
+  final bool? batteryIgnoring;
+
   /// 失败原因（平台不可用 / 异常）。
   final String? error;
 
@@ -70,6 +74,7 @@ class RuleRAlarmStatus {
     required this.canExact,
     this.triggerAtUtc,
     this.kind = 'boundary',
+    this.batteryIgnoring,
     this.error,
   });
 
@@ -194,6 +199,7 @@ class RuleRAlarmChannel {
         scheduled: res?['scheduled'] == true,
         exact: res?['canExact'] == true,
         canExact: res?['canExact'] == true,
+        batteryIgnoring: res?['ignoringBatteryOptimizations'] as bool?,
         error: null,
       );
     } on MissingPluginException {
@@ -205,6 +211,19 @@ class RuleRAlarmChannel {
         canExact: false,
         error: '${e.code}: ${e.message}',
       );
+    }
+  }
+
+  /// 打开系统的「电池优化 / 应用耗电管理」列表（用户在里面把我们设为不限制）。
+  static Future<bool> openBatteryOptimizationSettings() async {
+    try {
+      final ok =
+          await channel.invokeMethod<bool>('openBatteryOptimizationSettings');
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
     }
   }
 

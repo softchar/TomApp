@@ -225,7 +225,13 @@ class RuleRScanner {
   }) : _detector = detector ?? RuleRDetector(params: params);
 
   /// 执行一次扫描动作：开始扫一根新 bar，或继续上一 tick 没做完的队列。
-  Future<RuleRScanOutcome> scanOnce({required DateTime nowUtc}) async {
+  ///
+  /// [force] 仅供「立即自检」用：跳过「该 4h 根已扫描过」这道去重，
+  /// 其余（待评队列、冷却、网络判定）行为不变 —— 不存在第二套扫描路径。
+  Future<RuleRScanOutcome> scanOnce({
+    required DateTime nowUtc,
+    bool force = false,
+  }) async {
     final now = nowUtc.toUtc();
     final barOpen = RuleRTime.lastClosedBarOpen(now);
 
@@ -252,7 +258,7 @@ class RuleRScanner {
 
     // ── B. 同一根已扫完 ───────────────────────────────────
     final lastScanned = await store.readLastScannedBar();
-    if (lastScanned != null && !lastScanned.isBefore(barOpen)) {
+    if (!force && lastScanned != null && !lastScanned.isBefore(barOpen)) {
       return RuleRScanOutcome(
         phase: 'skip',
         barOpenTimeUtc: barOpen,
