@@ -1,0 +1,13 @@
+12-14 02:25:23.194 I/ActivityManager(  565): Start proc 13836:com.example.tomapp/u0a192 for broadcast {com.example.tomapp/com.example.tomapp.RuleRAlarmReceiver}
+12-14 02:25:24.221 I/RuleRAlarm(13836): scheduled kind=boundary at=1797220890000 exact=true canExact=true
+12-14 02:25:24.235 I/RuleRAlarm(13836): fired kind=boundary pending=false -> next=boundary@1797220890000 exact=true
+12-14 02:25:24.258 I/RuleRAlarm(13836): started background service for scan
+12-14 02:25:27.929 I/flutter (13836): [RuleR] ⏰ 闹钟唤醒 boundary=true kind=boundary at=2026-12-14T02:25:24.233Z （服务启动耗时 3s）
+12-14 02:25:27.953 I/flutter (13836): [RuleR] ⏰ 闹钟驱动的首次扫描: null
+12-14 04:05:04.373 I/RuleRAlarm(13836): scheduled kind=boundary at=1797235290000 exact=true canExact=true
+12-14 04:05:04.395 I/RuleRAlarm(13836): fired kind=boundary pending=false -> next=boundary@1797235290000 exact=true
+12-14 04:05:04.588 I/RuleRAlarm(13836): started background service for scan
+12-14 04:05:12.821 I/flutter (13836): [RuleR] exchangeInfo 获取失败: TimeoutException after 0:00:10.000000: Future not completed
+12-14 04:05:27.654 I/flutter (13836): [RuleR] exchangeInfo 获取失败: TimeoutException after 0:00:10.000000: Future not completed
+12-14 04:05:42.649 I/flutter (13836): [RuleR] exchangeInfo 获取失败: TimeoutException after 0:00:10.000000: Future not completed
+12-14 04:05:57.615 I/flutter (13836): [RuleR] exchangeInfo 获取失败: TimeoutException after 0:00:10.000000: Future not completed

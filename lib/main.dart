@@ -37,9 +37,12 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:tomapp/services/rule_r/rule_r_data_source.dart';
 import 'package:tomapp/services/rule_r/rule_r_network_probe.dart';
 import 'package:tomapp/services/rule_r/rule_r_notification_service.dart';
+import 'package:tomapp/services/rule_r/rule_r_alarm.dart';
+import 'package:tomapp/services/rule_r/rule_r_network_health.dart';
 import 'package:tomapp/services/rule_r/rule_r_runner.dart';
 import 'package:tomapp/services/rule_r/rule_r_scanner.dart';
 import 'package:tomapp/services/rule_r/rule_r_store.dart';
+import 'package:tomapp/services/rule_r/rule_r_wakeup.dart';
 import 'package:tomapp/services/ai/ai_settings.dart';
 import 'package:tomapp/providers/ai_analysis_provider.dart';
 
@@ -160,6 +163,15 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
   // 调度：4h 收盘后 60–120s 扫一次，靠「上次扫过的 4h 根」去重/补扫，
   // 不使用秒级 Timer.periodic 直接发请求（历史上导致过通知洪水 + 被 MIUI 杀）。
   final ruleRStore = RuleRStore();
+  // 网络健康：连续 2 次全失败 → 「暂停」通知；恢复 → 「恢复」通知（带补扫的 bar）。
+  // 通知走独立的无声渠道 rule_r_status，不占用响铃渠道 rebound_high。
+  final ruleRStatusNotifier = RuleRStatusNotifier();
+  final ruleRHealth = RuleRNetworkHealth(
+    store: ruleRStore,
+    onPaused: (n) => ruleRStatusNotifier.pushPaused(consecutiveFailures: n),
+    onResumed: (bar) =>
+        ruleRStatusNotifier.pushResumed(barOpenTimeUtc: bar),
+  );
   final ruleRRunner = RuleRRunner(
     store: ruleRStore,
     scanner: RuleRScanner(
@@ -167,8 +179,27 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
       store: ruleRStore,
       notifier: RuleRNotificationService(),
     ),
+    health: ruleRHealth,
   );
   debugPrint('🔧 callbackDispatcher: 规则 R 扫描器已就绪');
+
+  // ─── 闹钟唤醒：进程被收走后由系统精确闹钟拉起来跑一次 ───────────
+  // 原生 RuleRAlarmReceiver 已在 prefs 写了唤醒标记，这里读出来立刻扫一次，
+  // 并打 boundary=true 日志（验收靠这一行）。
+  var ruleRAlarmDriven = false;
+  try {
+    final wake = await RuleRBackgroundWake.take(ruleRStore);
+    if (wake != null) {
+      ruleRAlarmDriven = true;
+      debugPrint('[RuleR] ⏰ 闹钟唤醒 boundary=${wake.isBoundary} '
+          'kind=${wake.kind} at=${wake.atUtc.toIso8601String()} '
+          '（服务启动耗时 ${wake.age.inSeconds}s）');
+      final outcome = await ruleRRunner.tick(DateTime.now().toUtc());
+      debugPrint('[RuleR] ⏰ 闹钟驱动的首次扫描: $outcome');
+    }
+  } catch (e) {
+    debugPrint('[RuleR] 闹钟唤醒处理失败: $e');
+  }
 
   // 回撤分析依赖较重，放在循环外只构造一次（每 60s 调用时复用）。
   PumpAnalyticsService? pullbackAnalytics;
@@ -202,7 +233,21 @@ Future<void> callbackDispatcher(ServiceInstance service) async {
 
     // 规则 R：每 5s 只做一次纯内存的「到点了吗」判断，真正扫描每 4h 一次
     try {
-      await ruleRRunner.tick(DateTime.now().toUtc());
+      final ruleROutcome = await ruleRRunner.tick(DateTime.now().toUtc());
+      // 闹钟叫醒的一次性扫描：做完就退（不常驻），除非 App 正在前台
+      // （前台时服务本来要留着跑快速上涨提醒）。
+      if (ruleRAlarmDriven &&
+          ruleROutcome != null &&
+          ruleROutcome.completed) {
+        ruleRAlarmDriven = false;
+        final uiForeground = await ruleRStore.isUiForeground();
+        if (!uiForeground) {
+          debugPrint('[RuleR] ⏰ 闹钟驱动的扫描已完成 → 退出后台服务（不常驻）');
+          await service.stopSelf();
+          return;
+        }
+        debugPrint('[RuleR] ⏰ 闹钟驱动的扫描已完成，但 App 在前台 → 服务保留');
+      }
     } catch (e) {
       debugPrint('[RuleR] tick 异常: $e');
     }
@@ -330,6 +375,9 @@ void main() async {
   _deferredInit();
 }
 
+/// 规则 R 的 UI 前台状态观察者（闹钟驱动的扫描结束后据此决定是否退出服务）。
+RuleRUiPresence? _ruleRUiPresence;
+
 /// 延迟初始化：后台服务、收藏等非 UI 关键操作
 /// 不阻塞主线程，出错也不会影响 App 启动
 Future<void> _deferredInit() async {
@@ -377,6 +425,38 @@ Future<void> _deferredInit() async {
     await RuleRNotificationService().initialize();
   } catch (e) {
     debugPrint('规则 R 通知初始化失败: $e');
+  }
+
+  // ─── 规则 R 的 4h 边界闹钟 + 前台状态 ────────────────────────
+  // 闹钟是主路径（进程被收走也能唤醒）；链条由原生接收器自我延续，
+  // 这里只负责「装好 App 后第一次排上」并把权限状态提示给用户。
+  try {
+    _ruleRUiPresence = RuleRUiPresence();
+    _ruleRUiPresence!.start();
+
+    final alarmStatus = await RuleRAlarmBootstrap.ensureScheduled();
+    final hint = RuleRAlarmBootstrap.permissionHint(alarmStatus);
+    if (hint != null) {
+      // 一行明确提示：没拿到精确闹钟权限时说清楚「会晚几分钟，但不会漏」
+      debugPrint('[RuleR] ⚠ $hint');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = AppNavigation.currentContext;
+        if (ctx != null && ctx.mounted) {
+          ScaffoldMessenger.of(ctx).showSnackBar(
+            SnackBar(
+              content: Text(hint),
+              duration: const Duration(seconds: 8),
+              action: SnackBarAction(
+                label: '去授权',
+                onPressed: () => RuleRAlarmChannel.openExactAlarmSettings(),
+              ),
+            ),
+          );
+        }
+      });
+    }
+  } catch (e) {
+    debugPrint('规则 R 闹钟初始化失败: $e');
   }
 
   // 规则 R 网络探针：仅 debug，把 DNS/HTTP/TLS 实测结果打进 logcat
@@ -469,5 +549,4 @@ class MyApp extends StatelessWidget {
       ),
     );
   }
-
 }

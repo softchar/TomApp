@@ -143,7 +143,67 @@ max(lastPrice/24hLow−1, lastPrice/快照−1)`）：真事件通常排前面�
   `rule_r_paper_records`（纸面记录 JSON 数组，上限 1000 条）/
   `rule_r_snapshot_v1`（排序提示 + `capturedAtUtc` 采集时刻）/
   `rule_r_exchange_info_v1`（tickSize 缓存）/
-  `rule_r_pending_queue_v2`（两阶段队列，跨 tick 续跑）。
+  `rule_r_pending_queue_v2`（两阶段队列，跨 tick 续跑）/
+  `rule_r_alarm_wake_at`（原生闹钟唤醒标记）/
+  `rule_r_network_events` + `rule_r_network_fail_streak`（网络健康）/
+  `rule_r_ui_foreground`（UI 是否在前台）。
+
+### 5.1 系统级精确闹钟（主路径，进程被杀也能唤醒）
+
+真机上 5s tick 不可靠：2026-12-13 16:00（UTC 08:00）那根收盘时 App 进程根本不在
+（`pidof` 空、logcat 零条 `[RuleR]`、14:35 还有一次 `Input dispatching timed out` 的 ANR），
+整根 bar 被静默漏掉。所以调度改成「系统闹钟为主、App 内 tick 为辅」：
+
+- `RuleRAlarm`（Kotlin）：`AlarmManager.setExactAndAllowWhileIdle`，`PendingIntent`
+  指向 `RuleRAlarmReceiver`（显式 intent，`exported=false`，manifest 注册），
+  不需要任何第三方插件（没有 android_alarm_manager_plus / workmanager）。
+- `RuleRAlarmReceiver`：**先**把下一次唤醒排上（链条不能断）→ 写唤醒标记
+  `rule_r_alarm_wake_at` → 拉起已有的 `flutter_background_service` 前台服务 →
+  Dart 的 `callbackDispatcher` 立刻扫一次。
+- 排期：下一根 4h 边界收盘 + 90s；待评队列没清空 → 10 分钟后重试，直到清空。
+- 幂等：仍以 `lastScannedBar` + 待评队列为准，闹钟与 App 内 tick 重复触发只会
+  命中「同一根已扫过」直接返回（真机 + 单测都验过）。
+- 扫完即退：闹钟驱动的扫描 `completed` 且 UI 不在前台 → `service.stopSelf()`，
+  不留常驻服务（UI 在前台时保留，因为快速上涨提醒要用）。
+- Dart 侧另有 `RuleRAlarmChannel`（MethodChannel `com.example.tomapp/rule_r_alarm`）
+  负责首次排期、查权限、debug 5 分钟测试闹钟。**它只在 UI isolate 注册**；
+  4h 链条由原生接收器自我延续 —— 否则进程被杀时链条就断了。
+
+**权限实得（Android 14 / SDK 34 实测）**：
+
+| `canScheduleExactAlarms()` | 实际 API | `dumpsys alarm` 表现 | 实测延迟 |
+|---|---|---|---|
+| `true`（用户授予「闹钟与提醒」/ `appops ... allow`） | `setExactAndAllowWhileIdle` | `window=0 exactAllowReason=permission`，`maxWhenElapsed == whenElapsed` | **+0s**（02:25:23.126 准时唤醒） |
+| `false`（默认，Android 14 不自动授予） | `setAndAllowWhileIdle` | `window=+1h0m0s0ms`，`maxWhenElapsed = whenElapsed + 1h` | **+3m45s**（约定 02:02:33 → 实际 02:06:18） |
+
+- App 内提示：`canExact=false` 时启动后弹一条 SnackBar「规则 R 闹钟未获得『精确闹钟』
+  权限，扫描可能延迟几分钟（不会漏，只是晚一点）」+「去授权」按钮
+  （`Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM`）。
+- **退化路径的系统限制（必须知道）**：`setAndAllowWhileIdle` 的广播**不带**临时
+  allowlist，Android 12+ 会拒绝在广播里启动前台服务：
+  `Background started FGS: Disallowed ... code:DENIED`。
+  所以拿不到精确闹钟权限时，闹钟能把进程叫醒但**起不了扫描**。
+  兜底：接收器 catch 住这个异常并发一条普通通知
+  「观察提醒未能自动扫描：系统未授予『精确闹钟』权限…打开 App 会自动补扫，不会丢数据」——
+  绝不静默。真正无人值守的效果需要用户授予「闹钟与提醒」。
+- 已知限制：`am force-stop` 会取消所有闹钟（Android 行为），验收要用 `am kill`
+  或 `kill -9`（真机/模拟器实测用的是后者）。
+
+### 5.2 网络不可用不许静默
+
+代理关掉 / 飞行模式时扫描会一直失败，用户看到的「没有异动」其实是「根本没跑」。所以：
+
+- 判定：第一道「连续 8 个请求全失败且 0 成功」→ 本次 `networkDown`
+  （只有零成功才算网络故障，单合约维护/404 不算），
+  连宇宙都拿不到（`exchangeInfo` 无缓存且超时）也算。
+- 连续 **2 次** `networkDown` → 推一条**普通渠道**（`rule_r_status`，无声、无震动）
+  通知「观察提醒暂停：网络未就绪，请确认代理已开启并把 TomApp 纳入代理范围」。
+  只弹这一次（去抖）；之后继续失败只记账，并退避 10 分钟再试（省电）。
+- 恢复（出现成功请求）→ 推「观察提醒已恢复」，正文带上恢复后第一根被补扫的 bar 时间
+  （UTC+8）。
+- 两类事件都写进本地纸面记录 `rule_r_network_events`（`network_fail` / `network_ok`，
+  上限 200 条），logcat 也有 `[RuleR] ⚠ network_fail ...` / `✅ network_ok ...`。
+- 不去动用户手机的代理设置（那是用户的一次性动作），App 只负责把话说清楚。
 
 ## 6. 通知
 

@@ -1,0 +1,13 @@
+# 退化（未授予精确闹钟）：window=+1h0m0s0ms（这是「可能延迟」的上下界，实测迟了 3m45s 才触发）
+      tag=*walarm*:com.example.tomapp.RULE_R_ALARM
+      type=RTC_WAKEUP origWhen=2026-12-14 04:01:30.000 window=+1h0m0s0ms repeatInterval=0 count=0 flags=0x20
+      policyWhenElapsed: requester=+1h22m33s674ms app_standby=-2m16s103ms device_idle=-- battery_saver=-2m16s103ms tare=-2m16s103ms
+      whenElapsed=+1h22m33s674ms maxWhenElapsed=+2h22m33s674ms
+      operation=PendingIntent{856553a: PendingIntentRecord{adcd87a com.example.tomapp broadcastIntent}}
+--
+          type=RTC_WAKEUP tag=*walarm*:com.example.tomapp.RULE_R_ALARM 
+          policyWhenElapsed: requester=+5h22m33s673ms app_standby=-6m55s947ms device_idle=-- battery_saver=-7m1s646ms tare=-7m1s644ms
+      #2: Reason=data_cleared elapsed=-8m50s582ms rtc=2026-12-14 02:30:05.906
+        Snapshot:
+          type=RTC_WAKEUP tag=*walarm*:com.example.tomapp.RULE_R_ALARM 
+          policyWhenElapsed: requester=+5h22m33s512ms app_standby=-11m59s769ms device_idle=-- battery_saver=-8m53s703ms tare=-12m5s260ms

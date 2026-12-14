@@ -1,0 +1,8 @@
+12-14 04:05:10.729 I/flutter (15071): [RuleR] exchangeInfo 获取失败: TimeoutException after 0:00:10.000000: Future not completed
+12-14 04:05:10.813 I/flutter (15071): [RuleR] ⚠ network_fail 连续第 1 次扫描全部请求失败（成功 0 / 失败 1）
+12-14 04:05:25.711 I/flutter (15071): [RuleR] exchangeInfo 获取失败: TimeoutException after 0:00:10.000000: Future not completed
+12-14 04:05:25.811 I/flutter (15071): [RuleR] ⚠ network_fail 连续第 2 次扫描全部请求失败（成功 0 / 失败 1）
+12-14 04:05:26.016 I/flutter (15071): [RuleR] 请求通知权限失败（后台 isolate 正常现象）: PlatformException(error, Attempt to invoke virtual method 'int android.content.Context.checkPermission(java.lang.String, int, int)' on a null object reference, null, java.lang.NullPointerException: Attempt to invoke virtual method 'int android.content.Context.checkPermission(java.lang.String, int, int)' on a null object reference
+12-14 04:05:26.190 I/flutter (15071): [RuleR] 网络不可用（连续 2 次）→ 退避 10 分钟再试
+12-14 04:06:35.434 I/flutter (15071): [RuleR] UI 生命周期: AppLifecycleState.inactive → foreground=false
+12-14 04:06:38.979 I/flutter (15071): [RuleR] UI 生命周期: AppLifecycleState.resumed → foreground=true

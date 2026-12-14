@@ -126,3 +126,109 @@ class RuleRNotificationService implements RuleRNotifier {
     return RegExp(r'^[A-Z0-9]{5,20}$').hasMatch(symbol);
   }
 }
+
+/// 规则 R 的**状态**通知（网络暂停 / 恢复）。
+///
+/// 刻意与观察提醒分开：观察提醒走响铃渠道 `rebound_high`（要抓注意力），
+/// 而「暂停 / 恢复」只是状态告知，走独立的**普通渠道**（无声、无震动），
+/// 避免一条「网络未就绪」把用户半夜吵醒。
+class RuleRStatusNotifier {
+  static const String channelId = 'rule_r_status';
+  static const String channelName = '观察提醒状态';
+  static const String channelDesc = '规则 R 观察提醒的暂停/恢复提示（无声）';
+
+  static const String pausedTitle = '观察提醒暂停：网络未就绪';
+  static const String resumedTitle = '观察提醒已恢复';
+
+  /// 稳定 id，反复暂停/恢复只覆盖同一条，不堆一堆通知。
+  static const int notificationId = 20261213;
+
+  final FlutterLocalNotificationsPlugin _plugin;
+  bool _initialized = false;
+
+  RuleRStatusNotifier({FlutterLocalNotificationsPlugin? plugin})
+      : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+
+  Future<void> initialize() async {
+    if (_initialized) return;
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (android != null) {
+      try {
+        await android.createNotificationChannel(
+          const AndroidNotificationChannel(
+            channelId,
+            channelName,
+            description: channelDesc,
+            importance: Importance.defaultImportance,
+            playSound: false,
+            enableVibration: false,
+          ),
+        );
+      } catch (e) {
+        debugPrint('[RuleR] 创建状态通知渠道失败（后台 isolate 正常现象）: $e');
+      }
+    }
+    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const iosInit = DarwinInitializationSettings();
+    await _plugin.initialize(
+      const InitializationSettings(android: androidInit, iOS: iosInit),
+    );
+    _initialized = true;
+    try {
+      await android?.requestNotificationsPermission();
+    } catch (e) {
+      debugPrint('[RuleR] 请求通知权限失败（后台 isolate 正常现象）: $e');
+    }
+  }
+
+  /// 「暂停」：连续 [RuleRNetworkHealth.failureThreshold] 次完整扫描全失败后推一次。
+  Future<void> pushPaused({int consecutiveFailures = 2}) async {
+    if (!_initialized) await initialize();
+    await _plugin.show(
+      notificationId,
+      pausedTitle,
+      '连续 $consecutiveFailures 次扫描请求全部失败（DNS/TLS 超时）。'
+          '请确认代理已开启并把 TomApp 纳入代理范围；恢复后会自动继续。',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          channelId,
+          channelName,
+          channelDescription: channelDesc,
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+          playSound: false,
+          enableVibration: false,
+          icon: '@mipmap/ic_launcher',
+          styleInformation: BigTextStyleInformation(''),
+        ),
+      ),
+    );
+  }
+
+  /// 「恢复」：带恢复后第一根被补扫的 bar 时间（UTC+8）。
+  Future<void> pushResumed({DateTime? barOpenTimeUtc}) async {
+    if (!_initialized) await initialize();
+    final barText = barOpenTimeUtc == null
+        ? ''
+        : '，已补扫 ${RuleRMessage.formatEventTimeUtc8(barOpenTimeUtc)} 那根 4h';
+    await _plugin.show(
+      notificationId,
+      resumedTitle,
+      '网络已就绪$barText。观察提醒继续运行。',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          channelId,
+          channelName,
+          channelDescription: channelDesc,
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+          playSound: false,
+          enableVibration: false,
+          icon: '@mipmap/ic_launcher',
+          styleInformation: BigTextStyleInformation(''),
+        ),
+      ),
+    );
+  }
+}

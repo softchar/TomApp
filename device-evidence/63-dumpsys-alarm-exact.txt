@@ -1,0 +1,12 @@
+# 精确闹钟（SCHEDULE_EXACT_ALARM=allow）：window=0 exactAllowReason=permission
+# 命令：adb shell dumpsys alarm | grep -A4 com.example.tomapp.RULE_R_ALARM
+      tag=*walarm*:com.example.tomapp.RULE_R_ALARM
+      type=RTC_WAKEUP origWhen=2026-12-14 04:01:30.000 window=0 exactAllowReason=permission repeatInterval=0 count=0 flags=0x5
+      policyWhenElapsed: requester=+1h22m13s517ms app_standby=-5s463ms device_idle=-- battery_saver=-5s463ms tare=-5s463ms
+      whenElapsed=+1h22m13s517ms maxWhenElapsed=+1h22m13s517ms
+      operation=PendingIntent{81c5343: PendingIntentRecord{adcd87a com.example.tomapp broadcastIntent}}
+--
+          type=RTC_WAKEUP tag=*walarm*:com.example.tomapp.RULE_R_ALARM 
+          policyWhenElapsed: requester=+5h22m13s517ms app_standby=-7m16s103ms device_idle=-- battery_saver=-7m21s802ms tare=-7m21s800ms
+      #2: Reason=data_cleared elapsed=-9m10s738ms rtc=2026-12-14 02:30:05.906
+        Snapshot:

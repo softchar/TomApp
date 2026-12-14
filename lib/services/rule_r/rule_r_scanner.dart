@@ -57,6 +57,13 @@ class RuleRScanOutcome {
   /// 本次 tick 发起的 HTTP 请求数。
   final int requests;
 
+  /// 本次 tick 成功 / 失败的请求数（用于网络健康判定）。
+  final int requestsOk;
+  final int requestsFailed;
+
+  /// 本次扫描是否判定「网络不可用」（连续多次全失败 → 中止本 tick、保留队列）。
+  final bool networkDown;
+
   /// 上次快照采集时刻距上一根收盘的秒数（null = 没有/无法判断）。
   final int? snapshotAgeSeconds;
 
@@ -84,6 +91,9 @@ class RuleRScanOutcome {
     this.pendingRemaining = 0,
     this.failed = 0,
     this.requests = 0,
+    this.requestsOk = 0,
+    this.requestsFailed = 0,
+    this.networkDown = false,
     this.snapshotAgeSeconds,
     this.snapshotIsBoundary = false,
     this.completed = false,
@@ -97,6 +107,7 @@ class RuleRScanOutcome {
       'candidates=$candidates, evaluated=$evaluated, triggered=$triggered, '
       'pushed=$pushed, queued=$queued, pendingRemaining=$pendingRemaining, '
       'failed=$failed, symbolsFailed=$symbolsFailed, requests=$requests, '
+      'ok=$requestsOk, reqFailed=$requestsFailed, networkDown=$networkDown, '
       'snapshotAge=${snapshotAgeSeconds}s, boundary=$snapshotIsBoundary, '
       'completed=$completed, skip=$skipReason)';
 }
@@ -109,7 +120,21 @@ class _StageResult {
   /// 本次真正尝试过的合约（用于「同一 tick 内不重复重试」）。
   final List<String> attempted;
 
-  const _StageResult(this.queue, this.requests, this.attempted);
+  /// 成功 / 失败请求数（网络健康判定用）。
+  final int okRequests;
+  final int failedRequests;
+
+  /// 本次是否因「连续全失败」被中止（网络不可用）。
+  final bool networkDown;
+
+  const _StageResult(
+    this.queue,
+    this.requests,
+    this.attempted, {
+    this.okRequests = 0,
+    this.failedRequests = 0,
+    this.networkDown = false,
+  });
 }
 
 /// 规则 R 扫描器（两阶段：真实收盘价粗筛 → 候选完整评估）。
@@ -179,6 +204,12 @@ class RuleRScanner {
 
   /// 单个合约/候选最多尝试次数（失败会留在队列里，超过才计 failed）。
   static const int maxAttempts = 3;
+
+  /// 第一道「连续多少个请求全失败且零成功」就判定网络不可用并中止本 tick。
+  ///
+  /// 判据刻意要求「零成功」：只要有一个请求成功，就说明网络是通的，
+  /// 单合约 404/维护不该被记成网络故障。
+  static const int networkFailureThreshold = 8;
 
   RuleRScanner({
     required this.dataSource,
@@ -259,6 +290,7 @@ class RuleRScanner {
 
     // ── 1. 宇宙 + tickSize（每天缓存一次）──────────────────
     var info = await store.readFreshExchangeInfo(now);
+    var exchangeInfoFailed = false;
     if (info == null) {
       try {
         final filters = await dataSource.fetchExchangeInfo();
@@ -266,12 +298,19 @@ class RuleRScanner {
         info = RuleRExchangeInfo(savedAtUtc: now, filters: filters);
         await store.writeExchangeInfo(info);
       } catch (e) {
+        exchangeInfoFailed = true;
         debugPrint('[RuleR] exchangeInfo 获取失败: $e');
       }
     }
     if (info == null || info.filters.isEmpty) {
-      return const RuleRScanOutcome(
-        phase: 'skip',
+      // 连宇宙都拿不到（且没有缓存）→ 这本身就是网络不可用，必须计入失败计数，
+      // 否则「冷启动 + 断网」会一直静默跳过，永远弹不出「观察提醒暂停」。
+      return RuleRScanOutcome(
+        phase: 'start',
+        barOpenTimeUtc: barOpen,
+        requests: requests + (exchangeInfoFailed ? 1 : 0),
+        requestsFailed: exchangeInfoFailed ? 1 : 0,
+        networkDown: exchangeInfoFailed,
         skipReason: '宇宙（exchangeInfo）不可用',
       );
     }
@@ -399,6 +438,11 @@ class RuleRScanner {
     final attemptedA = <String>{};
     final attemptedB = <String>{};
 
+    // 网络健康：本 tick 成功 / 失败的请求数，以及「连续全失败」判定
+    var okTotal = 0;
+    var failedTotal = 0;
+    var networkDown = false;
+
     while (requestsThisTick < budget && !q.isEmpty) {
       var progressed = false;
 
@@ -419,9 +463,15 @@ class RuleRScanner {
           q = r.queue;
           requestsThisTick += r.requests;
           attemptedA.addAll(r.attempted);
+          okTotal += r.okRequests;
+          failedTotal += r.failedRequests;
+          networkDown = r.networkDown;
           progressed = r.attempted.isNotEmpty;
         }
       }
+
+      // 网络判定不可用：本 tick 直接收工（队列已保留，等 10 分钟重试闹钟）
+      if (networkDown) break;
 
       // 第一道没得做（或已跑完）：用剩余预算做第二道
       if (!progressed &&
@@ -438,6 +488,8 @@ class RuleRScanner {
         q = r.queue;
         requestsThisTick += r.requests;
         attemptedB.addAll(r.attempted);
+        okTotal += r.okRequests;
+        failedTotal += r.failedRequests;
         progressed = r.attempted.isNotEmpty;
       }
 
@@ -458,6 +510,9 @@ class RuleRScanner {
             '候选 ${drained.candidates} 个全部评估完',
         universeCount: drained.totalSymbols,
         requestsThisTick: requestsThisTick,
+        requestsOk: okTotal,
+        requestsFailed: failedTotal,
+        networkDown: networkDown,
       );
     }
 
@@ -478,6 +533,9 @@ class RuleRScanner {
       pendingRemaining: drained.pendingSymbols.length + drained.remaining.length,
       failed: drained.failed,
       requests: requestsThisTick,
+      requestsOk: okTotal,
+      requestsFailed: failedTotal,
+      networkDown: networkDown,
       snapshotAgeSeconds: drained.snapshotAgeSeconds,
       snapshotIsBoundary: drained.snapshotIsBoundary,
       completed: false,
@@ -499,10 +557,6 @@ class RuleRScanner {
         .toList();
     final take = math.min(quota, eligible.length);
     final batch = eligible.take(take).toList();
-    final batchSymbols = batch.map((s) => s.symbol).toSet();
-    final rest = queue.pendingSymbols
-        .where((s) => !batchSymbols.contains(s.symbol))
-        .toList();
 
     final found = <RuleRPendingCandidate>[];
     final requeue = <RuleRPendingSymbol>[];
@@ -510,6 +564,12 @@ class RuleRScanner {
     var checked = 0;
     var symbolsFailed = 0;
     var requests = 0;
+    var okRequests = 0;
+    var failedRequests = 0;
+    var consecutiveFailures = 0;
+    var networkDown = false;
+    // 本 tick 真正发过请求的合约（中止时要用它算「还没试过的」）
+    final attemptedNow = <String>{};
     final barOpen = queue.barOpenTimeUtc;
 
     for (var i = 0; i < batch.length; i += stageABatchSize) {
@@ -528,7 +588,10 @@ class RuleRScanner {
 
       for (final r in results) {
         requests++; // 失败也算一次请求
+        attemptedNow.add(r.symbol.symbol);
         if (r.error != null) {
+          failedRequests++;
+          consecutiveFailures++;
           final retried = r.symbol.withAttempt();
           if (retried.attempts < maxAttempts) {
             requeue.add(retried);
@@ -542,6 +605,8 @@ class RuleRScanner {
           continue;
         }
 
+        okRequests++;
+        consecutiveFailures = 0;
         checked++;
         final move = _detector.closedMove(
           bars: r.bars,
@@ -565,10 +630,23 @@ class RuleRScanner {
         }
       }
 
+      // 连续全失败 → 判定网络不可用，中止本 tick（队列保留，别把整根拖成 522 次超时）
+      if (okRequests == 0 && consecutiveFailures >= networkFailureThreshold) {
+        networkDown = true;
+        debugPrint('[RuleR] ⚠ 第一道连续 $consecutiveFailures 个请求全失败'
+            '（成功 0 个），判定网络不可用 → 本 tick 中止，队列保留等重试');
+        break;
+      }
+
       if (i + stageABatchSize < batch.length && batchDelay > Duration.zero) {
         await Future<void>.delayed(batchDelay);
       }
     }
+
+    // 没发过请求的合约原样留在队列里（含被中止的那部分，不能丢）
+    final rest = queue.pendingSymbols
+        .where((s) => !attemptedNow.contains(s.symbol))
+        .toList();
 
     // 候选按真实涨幅降序；剩余合约保持原顺序，失败的排到最后
     final nextRemaining = <RuleRPendingCandidate>[...queue.remaining, ...found]
@@ -583,7 +661,10 @@ class RuleRScanner {
         candidates: queue.candidates + found.length,
       ),
       requests,
-      batch.map((s) => s.symbol).toList(),
+      attemptedNow.toList(),
+      okRequests: okRequests,
+      failedRequests: failedRequests,
+      networkDown: networkDown,
     );
   }
 
@@ -611,6 +692,8 @@ class RuleRScanner {
     var pushed = queue.pushed;
     var failed = queue.failed;
     var requests = 0;
+    var okRequests = 0;
+    var failedRequests = 0;
 
     for (var i = 0; i < batch.length; i += batchSize) {
       final chunk = batch.skip(i).take(batchSize).toList();
@@ -637,6 +720,7 @@ class RuleRScanner {
       for (final r in results) {
         requests++;
         if (r.error != null || r.decision == null) {
+          failedRequests++;
           final nextAttempt = r.candidate.withAttempt();
           if (nextAttempt.attempts < maxAttempts) {
             rest.add(nextAttempt);
@@ -651,6 +735,7 @@ class RuleRScanner {
         }
 
         final decision = r.decision!;
+        okRequests++;
         evaluated++;
         if (!decision.triggered) {
           if (kDebugMode && decision.rejectReason != null) {
@@ -700,6 +785,8 @@ class RuleRScanner {
       ),
       requests,
       batch.map((c) => c.symbol).toList(),
+      okRequests: okRequests,
+      failedRequests: failedRequests,
     );
   }
 
@@ -710,6 +797,9 @@ class RuleRScanner {
     required String notes,
     required int universeCount,
     required int requestsThisTick,
+    int requestsOk = 0,
+    int requestsFailed = 0,
+    bool networkDown = false,
   }) async {
     await store.clearPendingQueue();
     await store.writeLastScannedBar(queue.barOpenTimeUtc);
@@ -729,6 +819,9 @@ class RuleRScanner {
       pendingRemaining: 0,
       failed: queue.failed,
       requests: requestsThisTick,
+      requestsOk: requestsOk,
+      requestsFailed: requestsFailed,
+      networkDown: networkDown,
       snapshotAgeSeconds: queue.snapshotAgeSeconds,
       snapshotIsBoundary: queue.snapshotIsBoundary,
       completed: true,

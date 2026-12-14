@@ -10,6 +10,7 @@ import '../services/pump_config_service.dart';
 import '../services/contract_sync_settings.dart';
 import '../services/contract_sync_service.dart';
 import '../services/rule_r/rule_r_debug_sample.dart';
+import '../services/rule_r/rule_r_alarm.dart';
 import '../providers/kline_provider.dart';
 import '../providers/alert_settings_provider.dart';
 import '../services/rebound/rebound_timeframes.dart';
@@ -297,6 +298,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   // 规则 R 样例通知（仅 debug 构建可见）
                   if (kDebugMode) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.alarm_add_outlined, size: 18),
+                      label: const Text('排 5 分钟后的测试闹钟（debug）'),
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final status =
+                            await RuleRAlarmChannel.scheduleTest(delaySeconds: 300);
+                        final text = status.scheduled
+                            ? '已排 ${status.triggerAtUtc?.toLocal()} '
+                                '（${status.exact ? '精确闹钟' : '非精确，可能延迟几分钟'}）'
+                                '；现在 am kill 掉 App，5 分钟后看 logcat'
+                            : '排闹钟失败：${status.error ?? '未知原因'}';
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(text),
+                            duration: const Duration(seconds: 6),
+                          ),
+                        );
+                      },
+                    ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.visibility_outlined, size: 18),

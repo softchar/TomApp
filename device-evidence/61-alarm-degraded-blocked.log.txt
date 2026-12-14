@@ -1,0 +1,8 @@
+12-14 02:36:39.158 I/ActivityManager(  565): Broadcasting: Intent { act=com.example.tomapp.RULE_R_ALARM flg=0x400000 cmp=com.example.tomapp/.RuleRAlarmReceiver }
+12-14 02:36:39.160 I/ActivityManager(  565): Enqueued broadcast Intent { act=com.example.tomapp.RULE_R_ALARM flg=0x400000 cmp=com.example.tomapp/.RuleRAlarmReceiver }: 0
+12-14 02:36:39.193 I/ActivityManager(  565): Start proc 16140:com.example.tomapp/u0a192 for broadcast {com.example.tomapp/com.example.tomapp.RuleRAlarmReceiver}
+12-14 02:36:40.226 I/RuleRAlarm(16140): scheduled kind=boundary at=1797220890000 exact=false canExact=false
+12-14 02:36:40.237 I/RuleRAlarm(16140): fired kind=boundary pending=false -> next=boundary@1797220890000 exact=false
+12-14 02:36:40.242 W/ActivityManager(  565): Background started FGS: Disallowed [callingPackage: com.example.tomapp; callingUid: 10192; uidState: RCVR; uidBFSL: n/a; intent: Intent { cmp=com.example.tomapp/id.flutter.flutter_background_service.BackgroundService }; code:DENIED; tempAllowListReason:<null>; targetSdkVersion:35; callerTargetSdkVersion:35; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+12-14 02:36:40.256 E/RuleRAlarm(16140): start service failed: startForegroundService() not allowed due to mAllowStartForeground false: service com.example.tomapp/id.flutter.flutter_background_service.BackgroundService
+12-14 02:36:40.363 I/RuleRAlarm(16140): posted fallback notification (exact alarm not granted)

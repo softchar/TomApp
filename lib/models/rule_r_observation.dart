@@ -440,6 +440,65 @@ class RuleRPendingCandidate {
   }
 }
 
+/// 网络健康事件：只落在本地纸面记录里，**不做 UI**。
+///
+/// 用途：以后复核「那段时间是不是根本没跑」——例如代理挂了 3 小时，
+/// 这里会有 `network_fail`（连续失败计数）与恢复时的 `network_ok`（带第一根补扫的 bar）。
+class RuleRNetworkEvent {
+  static const String typeFail = 'network_fail';
+  static const String typeOk = 'network_ok';
+
+  /// `network_fail` / `network_ok`。
+  final String type;
+
+  /// 事件时刻（UTC）。
+  final DateTime atUtc;
+
+  /// 触发瞬间的「连续失败扫描次数」。
+  final int consecutiveFailures;
+
+  /// 恢复时第一根被补扫的 4h 根（开盘时间，UTC）；失败事件为 null。
+  final DateTime? barOpenTimeUtc;
+
+  /// 附加说明（错误摘要等）。
+  final String? detail;
+
+  const RuleRNetworkEvent({
+    required this.type,
+    required this.atUtc,
+    this.consecutiveFailures = 0,
+    this.barOpenTimeUtc,
+    this.detail,
+  });
+
+  bool get isFailure => type == typeFail;
+
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'atUtc': atUtc.toUtc().toIso8601String(),
+        'consecutiveFailures': consecutiveFailures,
+        if (barOpenTimeUtc != null)
+          'barOpenTimeUtc': barOpenTimeUtc!.toUtc().toIso8601String(),
+        if (detail != null) 'detail': detail,
+      };
+
+  factory RuleRNetworkEvent.fromJson(Map<String, dynamic> json) {
+    final rawAt = json['atUtc'];
+    final rawBar = json['barOpenTimeUtc'];
+    return RuleRNetworkEvent(
+      type: (json['type'] as String?) ?? typeFail,
+      atUtc: rawAt is String
+          ? DateTime.parse(rawAt).toUtc()
+          : DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      consecutiveFailures:
+          (json['consecutiveFailures'] as num?)?.toInt() ?? 0,
+      barOpenTimeUtc:
+          rawBar is String ? DateTime.parse(rawBar).toUtc() : null,
+      detail: json['detail'] as String?,
+    );
+  }
+}
+
 /// 单根 4h K 线的**持久化待评队列**（两阶段）。
 ///
 /// 阶段 A（[pendingSymbols]）：逐合约拉 `klines?interval=4h&limit=3`，

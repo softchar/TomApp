@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <!-- 规则 R 的 4h 边界精确闹钟（setExactAndAllowWhileIdle）。
+         Android 14+ 该权限默认不授予，canScheduleExactAlarms() == false 时
+         App 退化为 setAndAllowWhileIdle（不精确但绝不丢），并在界面提示。 -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <application
         android:label="tomapp"
         android:name="${applicationName}"
@@ -45,6 +49,15 @@
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false"
             tools:replace="android:exported" />
+        <!-- 规则 R：4h 边界闹钟的接收器。显式 intent 触发，不对外暴露。
+             进程被系统收走时由它拉起已有前台服务跑一次扫描。 -->
+        <receiver
+            android:name=".RuleRAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.tomapp.RULE_R_ALARM"/>
+            </intent-filter>
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

@@ -30,6 +30,26 @@ class RuleRStore {
   /// 旧数据被 `readPendingQueue` 直接忽略（等价于「本根重扫一次」）。
   static const String keyPendingQueue = 'rule_r_pending_queue_v2';
 
+  /// 闹钟唤醒标记：原生 `RuleRAlarmReceiver` 在拉起服务前写入（毫秒时间戳）。
+  /// 原生写的是 `flutter.rule_r_alarm_wake_at`，shared_preferences 会把 `flutter.`
+  /// 前缀剥掉，所以这里看到的就是同名 key。
+  static const String keyAlarmWakeAt = 'rule_r_alarm_wake_at';
+
+  /// 唤醒类型：`boundary` / `retry`（原生写）。
+  static const String keyAlarmWakeKind = 'rule_r_alarm_wake_kind';
+
+  /// 网络健康事件列表（`network_fail` / `network_ok`，只存不显示）。
+  static const String keyNetworkEvents = 'rule_r_network_events';
+
+  /// 连续失败扫描次数（>= 阈值才弹「暂停」）。
+  static const String keyNetworkFailStreak = 'rule_r_network_fail_streak';
+
+  /// UI isolate 是否在前台（闹钟驱动的扫描结束后据此决定要不要退出服务）。
+  static const String keyUiForeground = 'rule_r_ui_foreground';
+
+  /// 网络事件列表上限。
+  static const int maxNetworkEvents = 200;
+
   /// 纸面记录上限（避免 shared_preferences 无界增长）。
   static const int maxPaperRecords = 1000;
 
@@ -204,7 +224,127 @@ class RuleRStore {
       final prefs = await _prefs;
       await prefs.remove(keyPendingQueue);
     } catch (e) {
-      debugPrint('[RuleR] 清除待评队列失败: $e');
+      debugPrint('[RuleR] 清空待评队列失败: $e');
+    }
+  }
+
+  // ── 闹钟唤醒标记（原生写、Dart 读）──────────────────────
+
+  /// 原生闹钟把我们叫醒的时刻（null = 不是闹钟唤醒）。
+  Future<DateTime?> readAlarmWakeAt() async {
+    try {
+      final prefs = await _prefs;
+      final ms = prefs.getInt(keyAlarmWakeAt);
+      if (ms == null) return null;
+      return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+    } catch (e) {
+      debugPrint('[RuleR] 读取闹钟唤醒标记失败: $e');
+      return null;
+    }
+  }
+
+  Future<String?> readAlarmWakeKind() async {
+    try {
+      final prefs = await _prefs;
+      return prefs.getString(keyAlarmWakeKind);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  Future<void> clearAlarmWake() async {
+    try {
+      final prefs = await _prefs;
+      await prefs.remove(keyAlarmWakeAt);
+      await prefs.remove(keyAlarmWakeKind);
+    } catch (e) {
+      debugPrint('[RuleR] 清除闹钟唤醒标记失败: $e');
+    }
+  }
+
+  // ── 网络健康：连续失败计数 + 事件记录 ────────────────────
+
+  Future<int> readNetworkFailStreak() async {
+    try {
+      final prefs = await _prefs;
+      return prefs.getInt(keyNetworkFailStreak) ?? 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  Future<void> writeNetworkFailStreak(int value) async {
+    try {
+      final prefs = await _prefs;
+      if (value <= 0) {
+        await prefs.remove(keyNetworkFailStreak);
+      } else {
+        await prefs.setInt(keyNetworkFailStreak, value);
+      }
+    } catch (e) {
+      debugPrint('[RuleR] 写网络失败计数失败: $e');
+    }
+  }
+
+  /// 追加一条网络事件（`network_fail` / `network_ok`），超出上限截断最旧的。
+  Future<void> appendNetworkEvent(RuleRNetworkEvent event) async {
+    try {
+      final prefs = await _prefs;
+      final raw = prefs.getString(keyNetworkEvents);
+      final list = <Map<String, dynamic>>[];
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = json.decode(raw);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) list.add(Map<String, dynamic>.from(item));
+          }
+        }
+      }
+      list.add(event.toJson());
+      final trimmed = list.length > maxNetworkEvents
+          ? list.sublist(list.length - maxNetworkEvents)
+          : list;
+      await prefs.setString(keyNetworkEvents, json.encode(trimmed));
+    } catch (e) {
+      debugPrint('[RuleR] 追加网络事件失败: $e');
+    }
+  }
+
+  Future<List<RuleRNetworkEvent>> readNetworkEvents() async {
+    try {
+      final prefs = await _prefs;
+      final raw = prefs.getString(keyNetworkEvents);
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = json.decode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map)
+            RuleRNetworkEvent.fromJson(Map<String, dynamic>.from(item)),
+      ];
+    } catch (e) {
+      debugPrint('[RuleR] 读取网络事件失败: $e');
+      return const [];
+    }
+  }
+
+  // ── UI 是否在前台（闹钟驱动扫描结束后据此决定是否退出服务）────
+
+  Future<void> setUiForeground(bool value) async {
+    try {
+      final prefs = await _prefs;
+      await prefs.setBool(keyUiForeground, value);
+    } catch (e) {
+      debugPrint('[RuleR] 写 UI 前台状态失败: $e');
+    }
+  }
+
+  Future<bool> isUiForeground() async {
+    try {
+      final prefs = await _prefs;
+      return prefs.getBool(keyUiForeground) ?? false;
+    } catch (e) {
+      return false;
     }
   }
 

@@ -1,0 +1,19 @@
+12-14 02:14:43.763 I/flutter (13032): [RuleR] 4h 边界闹钟已排: at=2026-12-14 04:01:30.000Z kind=boundary exact=true canExact=true
+12-14 02:14:43.782 I/flutter (13032): [RuleR] probe ==== 开始 baseUrl=https://fapi.binance.com ====
+12-14 02:14:43.856 I/flutter (13032): [RuleR] probe dns ok: 31.13.80.54/IPv4, 2001::caa0:8124/IPv6 (70ms)
+12-14 02:14:48.228 I/flutter (13032): [RuleR] 本根 open hour=20Z 属于剔除窗口（不提醒 16–24 UTC），跳过评估
+12-14 02:14:48.402 I/flutter (13032): [RuleR] 扫描完成 RuleRScanOutcome(phase=skip-window, stage=done, bar=2026-12-13 20:00:00.000Z, universe=0, checked=0, candidates=0, evaluated=0, triggered=0, pushed=0, queued=0, pendingRemaining=0, failed=0, symbolsFailed=0, requests=0, ok=0, reqFailed=0, networkDown=false, snapshotAge=nulls, boundary=false, completed=true, skip=null)（宇宙 0，剔除窗口，未发任何请求）
+12-14 02:14:58.890 I/flutter (13032): [RuleR] probe ping TIMEOUT 15029ms: TimeoutException after 0:00:15.000000: Future not completed
+12-14 02:15:08.992 I/flutter (13032): [RuleR] probe exchangeInfo FAIL 10056ms: TimeoutException: TimeoutException after 0:00:10.000000: Future not completed
+12-14 02:15:50.706 I/flutter (13249): [RuleR] 4h 边界闹钟已排: at=2026-12-14 04:01:30.000Z kind=boundary exact=true canExact=true
+12-14 02:15:50.721 I/flutter (13249): [RuleR] probe ==== 开始 baseUrl=https://fapi.binance.com ====
+12-14 02:15:50.850 I/flutter (13249): [RuleR] probe dns ok: 31.13.80.54/IPv4, 2001::caa0:8124/IPv6 (117ms)
+12-14 02:15:54.943 I/flutter (13249): [RuleR] 本根 open hour=20Z 属于剔除窗口（不提醒 16–24 UTC），跳过评估
+12-14 02:15:55.070 I/flutter (13249): [RuleR] 扫描完成 RuleRScanOutcome(phase=skip-window, stage=done, bar=2026-12-13 20:00:00.000Z, universe=0, checked=0, candidates=0, evaluated=0, triggered=0, pushed=0, queued=0, pendingRemaining=0, failed=0, symbolsFailed=0, requests=0, ok=0, reqFailed=0, networkDown=false, snapshotAge=nulls, boundary=false, completed=true, skip=null)（宇宙 0，剔除窗口，未发任何请求）
+12-14 02:16:05.877 I/flutter (13249): [RuleR] probe ping TIMEOUT 15025ms: TimeoutException after 0:00:15.000000: Future not completed
+12-14 02:16:15.992 I/flutter (13249): [RuleR] probe exchangeInfo FAIL 10055ms: TimeoutException: TimeoutException after 0:00:10.000000: Future not completed
+12-14 02:16:26.018 I/flutter (13249): [RuleR] probe klines FAIL 10024ms: TimeoutException: TimeoutException after 0:00:10.000000: Future not completed
+12-14 02:16:26.022 I/flutter (13249): [RuleR] probe ==== 结束 ====
+12-14 02:20:39.368 I/flutter (13249): [RuleR] UI 生命周期: AppLifecycleState.inactive → foreground=false
+12-14 02:20:41.800 I/flutter (13249): [RuleR] UI 生命周期: AppLifecycleState.hidden → foreground=false
+12-14 02:20:41.819 I/flutter (13249): [RuleR] UI 生命周期: AppLifecycleState.paused → foreground=false
