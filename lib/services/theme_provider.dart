@@ -135,9 +135,22 @@ class ThemeProvider with ChangeNotifier {
 
   ThemeMode get themeMode => _themeMode;
 
+  /// 当前是否应该按暗色渲染。
+  ///
+  /// 注意：`ThemeMode.system` 不能一律当成暗色——真机/模拟器系统是浅色时，
+  /// `MaterialApp(themeMode: system)` 会渲染**亮色**主题，而这里若返回 true，
+  /// 页面就会画深色背景 + 按暗色挑文字色，与被系统选中的亮色主题打架
+  /// （实测：系统浅色时「快速上涨」页仍是深色，亮度 33/255）。
   bool get isDarkMode {
-    // 默认返回 true，因为交易应用通常使用暗色主题
-    return _themeMode == ThemeMode.dark || _themeMode == ThemeMode.system;
+    switch (_themeMode) {
+      case ThemeMode.dark:
+        return true;
+      case ThemeMode.light:
+        return false;
+      case ThemeMode.system:
+        return WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+            Brightness.dark;
+    }
   }
 
   ThemeProvider() {
